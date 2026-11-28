@@ -364,6 +364,10 @@ int pif_StrCaseCmp(const char* p_str1, const char* p_str2)
 	return pif_StrNCaseCmp(p_str1, p_str2, (size_t)-1);
 }
 
+// A zero padded number is built in num_buf of pif_PrintFormat() before it goes into the buffer, so a width
+// wider than that is cut. 32 is as wide as any conversion here can need.
+#define NUM_WIDTH_MAX		32
+
 void pif_PrintFormat(char* p_buffer, size_t buffer_size, va_list* p_data, const char* p_format)
 {
 	int int_val;
@@ -372,6 +376,8 @@ void pif_PrintFormat(char* p_buffer, size_t buffer_size, va_list* p_data, const 
 	uint16_t max_str_cnt;
 	BOOL is_long;
 	BOOL is_max;
+	BOOL is_zero;
+	uint16_t zero_cnt;
 	char *p_var_str;
 	size_t offset = 0;
 	size_t size;
@@ -384,6 +390,7 @@ void pif_PrintFormat(char* p_buffer, size_t buffer_size, va_list* p_data, const 
             max_str_cnt = 0;
         	is_long = FALSE;
         	is_max = FALSE;
+        	is_zero = FALSE;
 NEXT_STR:
 			p_format = p_format + 1;
             switch(*p_format) {
@@ -397,6 +404,11 @@ NEXT_STR:
                 case '7':
                 case '8':
                 case '9':
+                	// A '0' in front of the width fills it with '0' instead of spaces, as printf does.
+                	if (*p_format == '0' && !is_max && !num_str_cnt) {
+                		is_zero = TRUE;
+                		goto NEXT_STR;
+                	}
                 	if (is_max) {
                 		max_str_cnt *= 10;
                 		max_str_cnt += *p_format - '0';
@@ -416,7 +428,10 @@ NEXT_STR:
 					is_long = TRUE;
 					goto NEXT_STR;
 
-                // Only the hex formats fill the width with '0'; 'b', 'd' and 'u' fill it with spaces.
+                // A width fills with spaces, or with '0' when a '0' stands in front of it ("%02u"); the hex
+                // formats fill with '0' either way. Every number is built in num_buf first and then put with
+                // _putSpacePadded(), so one that does not fit is dropped whole and the arguments after it
+                // stay in place.
                 case 'b':
                 	if (is_long) {
 						size = pif_BinToString(num_buf, va_arg(*p_data, unsigned long), 0);
@@ -429,59 +444,61 @@ NEXT_STR:
 
                 case 'd':
 					size = 0;
+					zero_cnt = is_zero ? num_str_cnt : 0;		// '0' fills the width, nothing fills it with spaces
+					if (zero_cnt > NUM_WIDTH_MAX) zero_cnt = NUM_WIDTH_MAX;
                 	if (is_long) {
             			long_val = va_arg(*p_data, long);
             			if (long_val < 0) {
             				num_buf[size++] = '-';
             				long_val *= -1;
+            				if (zero_cnt) zero_cnt--;		// the sign is one of the characters of the width
             			}
-            			size += pif_DecToString(num_buf + size, long_val, 0);
+            			size += pif_DecToString(num_buf + size, long_val, zero_cnt);
                 	}
                 	else {
             			int_val = va_arg(*p_data, int);
             			if (int_val < 0) {
             				num_buf[size++] = '-';
                 			int_val *= -1;
+                			if (zero_cnt) zero_cnt--;
             			}
-            			size += pif_DecToString(num_buf + size, int_val, 0);
+            			size += pif_DecToString(num_buf + size, int_val, zero_cnt);
                 	}
-					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, num_str_cnt);
+					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, is_zero ? 0 : num_str_cnt);
                     break;
 
                 case 'u':
+					zero_cnt = is_zero ? num_str_cnt : 0;
+					if (zero_cnt > NUM_WIDTH_MAX) zero_cnt = NUM_WIDTH_MAX;
                 	if (is_long) {
-						size = pif_DecToString(num_buf, va_arg(*p_data, unsigned long), 0);
+						size = pif_DecToString(num_buf, va_arg(*p_data, unsigned long), zero_cnt);
                 	}
                 	else {
-						size = pif_DecToString(num_buf, va_arg(*p_data, unsigned int), 0);
+						size = pif_DecToString(num_buf, va_arg(*p_data, unsigned int), zero_cnt);
                 	}
-					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, num_str_cnt);
+					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, is_zero ? 0 : num_str_cnt);
                     break;
 
                 case 'x':
+					if (num_str_cnt > NUM_WIDTH_MAX) num_str_cnt = NUM_WIDTH_MAX;
                 	if (is_long) {
-    					if (offset + (num_str_cnt ? num_str_cnt : 8) < buffer_size - 1) {
-    						offset += pif_HexToString(p_buffer + offset, va_arg(*p_data, unsigned long), num_str_cnt, FALSE);
-                        }
+						size = pif_HexToString(num_buf, va_arg(*p_data, unsigned long), num_str_cnt, FALSE);
                 	}
                 	else {
-    					if (offset + (num_str_cnt ? num_str_cnt : 4) < buffer_size - 1) {
-    						offset += pif_HexToString(p_buffer + offset, va_arg(*p_data, unsigned int), num_str_cnt, FALSE);
-                        }
+						size = pif_HexToString(num_buf, va_arg(*p_data, unsigned int), num_str_cnt, FALSE);
                 	}
+					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, 0);
                     break;
 
                 case 'X':
+					if (num_str_cnt > NUM_WIDTH_MAX) num_str_cnt = NUM_WIDTH_MAX;
                 	if (is_long) {
-    					if (offset + (num_str_cnt ? num_str_cnt : 8) < buffer_size - 1) {
-                    		offset += pif_HexToString(p_buffer + offset, va_arg(*p_data, unsigned long), num_str_cnt, TRUE);
-                        }
+						size = pif_HexToString(num_buf, va_arg(*p_data, unsigned long), num_str_cnt, TRUE);
                 	}
                 	else {
-    					if (offset + (num_str_cnt ? num_str_cnt : 4) < buffer_size - 1) {
-                    		offset += pif_HexToString(p_buffer + offset, va_arg(*p_data, unsigned int), num_str_cnt, TRUE);
-                        }
+						size = pif_HexToString(num_buf, va_arg(*p_data, unsigned int), num_str_cnt, TRUE);
                 	}
+					offset = _putSpacePadded(p_buffer, buffer_size, offset, num_buf, size, 0);
                     break;
 
                 case 'f':

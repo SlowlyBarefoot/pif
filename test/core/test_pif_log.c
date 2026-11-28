@@ -61,11 +61,12 @@ static void _testPrefix(void)
     CHECK(pifLog_Init());
     CHECK(pifLog_AddSink(&sink.parent));
 
-    // The first line of a minute brings the time line in its prefix.
+    // The first line of a minute brings the time line in its prefix: the date and the time of day. Nothing
+    // has set the clock here, so it reads the 2000-01-01 00:00 that pif_Init() left -- which says that much.
     pifLog_Print(LT_INFO, "first");
     CHECK(sink.count == 1);
     CHECK(sink.type == LT_INFO);
-    CHECK(strstr(sink.prefix, " T ") != NULL);
+    CHECK(strstr(sink.prefix, " T 00/01/01 00:00 ") != NULL);
     CHECK(strcmp(sink.prefix + strlen(sink.prefix) - 3, " I ") == 0);
     CHECK(strcmp(sink.text, "first") == 0);
 
@@ -82,6 +83,20 @@ static void _testPrefix(void)
     CHECK(sink.count == 3 && sink.type == LT_NONE && !sink.has_prefix);
     pifLog_PrintChar('x');
     CHECK(sink.count == 4 && sink.type == LT_NONE && !sink.has_prefix && strcmp(sink.text, "x") == 0);
+
+    // The clock the board was told reads in the time line, so a log read later says which day its lines
+    // are of.
+    {
+        PifDateTime when = { 26, 11, 27, 21, 40, 5, 0 };
+
+        CHECK(pif_SetDateTime(&when));
+        pifLog_Print(LT_INFO, "dated");
+        CHECK(strstr(sink.prefix, " T 26/11/27 21:40 ") != NULL);
+        when.year = 0;              // a board nothing has told again, for the tests that follow
+        when.month = when.day = 1;
+        when.hour = when.minute = when.second = 0;
+        CHECK(pif_SetDateTime(&when));
+    }
 
     pifLog_Clear();
 }
@@ -500,6 +515,7 @@ static int _cmdCount(int argc, char *argv[], const PifLogCmdEntry *p_entry)
 
 static const PifLogCmdEntry kCommands[] = {
     { "log", pifLog_CmdLog, "Log outputs", "list | show <name> [lines] | cat <name>", NULL },
+    { "date", pifLog_CmdDate, "Date and time", "[<yyyy/mm/dd> [hh:mm[:ss]]]", NULL },
     { "hello", _cmdHello, "Says hello", NULL, NULL },
     { "lines", _cmdLines, "Prints more than the transmit buffer", NULL, NULL },
     { "acount", _cmdCount, "Counts on a", "[step]", &s_count_a },
@@ -550,6 +566,53 @@ static void _testCommandContext(void)
     _wireClear();
     _type("nothing\r");
     CHECK(strstr(s_wire, "count") == NULL);
+
+    _detachUart();
+}
+
+static void _testCommandDate(void)
+{
+    CHECK(pifLog_InitHeap(1024));
+    CHECK(pifLog_UseCommand(32, kCommands, "\n> "));
+    CHECK(_attachUart());
+    _loop(10);
+
+    // The clock as pif_Init() leaves it: nothing has told this board the time.
+    _wireClear();
+    _type("date\r");
+    CHECK(strstr(s_wire, "Date: 2000/01/01 00:00:00") != NULL);
+
+    // A date and a time of day, printed back with the width the fields are given.
+    _wireClear();
+    _type("date 2026/11/27 9:5:3\r");
+    CHECK(strstr(s_wire, "Date: 2026/11/27 09:05:03") != NULL);
+    CHECK(pif_datetime.year == 26 && pif_datetime.month == 11 && pif_datetime.day == 27);
+    CHECK(pif_datetime.hour == 9 && pif_datetime.minute == 5 && pif_datetime.second == 3);
+
+    // A two digit year, and a time without seconds: the second that is running stays.
+    _wireClear();
+    _type("date 27/1/2 7:8\r");
+    CHECK(strstr(s_wire, "Date: 2027/01/02 07:08:03") != NULL);
+
+    // Only a date: the time of day is left where it was.
+    _wireClear();
+    _type("date 2028/3/4\r");
+    CHECK(strstr(s_wire, "Date: 2028/03/04 07:08:03") != NULL);
+
+    // What the clock will not take is an error, and it does not move the clock: a month of 13, the 30th of
+    // February, a year out of the 2000..2255 the field holds, a field wider than a byte, another separator.
+    _wireClear();
+    _type("date 2026/13/1\r");
+    _type("date 2026/2/30\r");
+    _type("date 9999/1/1\r");
+    _type("date 2026/269/1\r");
+    _type("date 2026-11-27\r");
+    _type("date 2026/11/27 25:0\r");
+    _type("date 2026/11/27 9\r");
+    CHECK(pif_datetime.year == 28 && pif_datetime.month == 3 && pif_datetime.day == 4);
+    CHECK(pif_datetime.hour == 7 && pif_datetime.minute == 8 && pif_datetime.second == 3);
+    CHECK(strstr(s_wire, "Invalid arguments!") != NULL);
+    CHECK(strstr(s_wire, "Date: 2026") == NULL);
 
     _detachUart();
 }
@@ -750,6 +813,7 @@ int main(void)
 #ifdef PIF_LOG_COMMAND
         { "command order", _testCommandOrder },
         { "command context", _testCommandContext },
+        { "command date", _testCommandDate },
         { "command no echo", _testCommandNoEcho },
         { "command long", _testCommandLong },
         { "command show", _testCommandShow },

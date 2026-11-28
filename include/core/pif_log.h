@@ -82,7 +82,8 @@ typedef struct StPifLogSink PifLogSink;
  * @brief Takes one piece of the log. It must not wait: return FALSE when there is no room, which drops it.
  * @param p_sink The sink.
  * @param type Type of the line.
- * @param p_prefix What the UART gets before the text: the time line once a minute and "\nSS.mmm X " for
+ * @param p_prefix What the UART gets before the text: the time line once a minute
+ *                 ("\nSS.mmm T YY/MM/DD hh:mm ", the year counted from 2000) and "\nSS.mmm X " for
  *                 LT_INFO to LT_COMM. NULL for the other types and for pifLog_PrintChar().
  * @param p_text The text without the prefix.
  */
@@ -351,6 +352,7 @@ void pifLog_RemoveSink(PifLogSink *p_sink);
 int pifLog_CmdHelp(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry);
 
 /**
+ * @brief Built-in command for printing the version information.
  * @param argc Number of command arguments.
  * @param argv Array of command argument strings.
  * @param p_entry The entry of the command.
@@ -359,6 +361,20 @@ int pifLog_CmdHelp(int argc, char *argv[], const struct StPifLogCmdEntry *p_entr
 int pifLog_CmdPrintVersion(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry);
 
 /**
+ * @brief Built-in command for the date and time the library keeps (pif_datetime). Add it to the table as
+ *        { "date", pifLog_CmdDate, "Date and time", "[<yyyy/mm/dd> [hh:mm[:ss]]]" }.
+ *        - Without arguments it prints the date and the time.
+ *        - With a date it sets that and leaves the time of day running. A two digit year is 20yy.
+ *        - With a time behind the date it sets both. Seconds left out are the ones running now.
+ * @param argc Number of command arguments.
+ * @param argv Array of command argument strings.
+ * @param p_entry The entry of the command.
+ * @return PIF_LOG_CMD_NO_ERROR, or PIF_LOG_CMD_INVALID_ARG for a date or a time the clock will not take.
+ */
+int pifLog_CmdDate(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry);
+
+/**
+ * @brief Built-in command for printing the task information.
  * @param argc Number of command arguments.
  * @param argv Array of command argument strings.
  * @param p_entry The entry of the command.
@@ -367,6 +383,9 @@ int pifLog_CmdPrintVersion(int argc, char *argv[], const struct StPifLogCmdEntry
 int pifLog_CmdPrintTask(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry);
 
 /**
+ * @brief Built-in command for printing the status of the log switches and the task load. It also sets a
+ *        switch on or off. Add it to the table as { "status", pifLog_CmdSetStatus, "Log status", "[<switch> <0|1>]" }.
+ *        - Without arguments it prints the task load, the error code and the switches.
  * @param argc Number of command arguments.
  * @param argv Array of command argument strings.
  * @param p_entry The entry of the command.

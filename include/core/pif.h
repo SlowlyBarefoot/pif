@@ -446,7 +446,11 @@ int pif_StrNCaseCmp(const char* p_str1, const char* p_str2, size_t n);
 
 /**
  * @brief Formats a string like vsnprintf with the conversions %d, %u, %x, %X, %b, %f, %s, %c and %%. A width
- *        sets the zero padded digits, or the digits after the point for %f, and l takes a long. The result always ends
+ *        sets the least characters written, or the digits after the point for %f, and l takes a long. The
+ *        width is filled with spaces: in front of a number, behind the text of a %s. A '0' in front of it
+ *        ("%02u") fills a %d or a %u with '0' instead, the sign counting as one of the characters, and a
+ *        width wider than 32 is then cut; %x and %X fill with '0' either way, and %b takes spaces only.
+ *        A number that does not fit in what is left of the buffer is dropped whole. The result always ends
  *        with NUL. %f is written only with PIF_USE_PRINTF_FLOAT; without it %f takes its argument and writes
  *        nothing.
  * @param p_buffer Destination.

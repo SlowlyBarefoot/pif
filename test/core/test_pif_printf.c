@@ -32,6 +32,44 @@ static void testInteger(void)
     CHECK(!strcmp(buffer, "1234|101"));
 }
 
+static void testZeroPadded(void)
+{
+    char buffer[48];
+
+    // A '0' in front of the width fills it with '0', and the sign of a %d is one of its characters.
+    pif_Printf(buffer, sizeof(buffer), "%04u/%02u/%02u %02u:%02u:%02u", 2026u, 11u, 27u, 9u, 5u, 3u);
+    CHECK(!strcmp(buffer, "2026/11/27 09:05:03"));
+    pif_Printf(buffer, sizeof(buffer), "%06d|%0d|%02d|%0u", -42, -42, -42, 7u);
+    CHECK(!strcmp(buffer, "-00042|-42|-42|7"));
+    // The widest values of a long, filled out to a width that takes them both.
+    pif_Printf(buffer, sizeof(buffer), "%012lu|%012ld", 4294967295ul, -2147483647L);
+    CHECK(!strcmp(buffer, "004294967295|-02147483647"));
+    // %b takes its width with spaces only: filling it with '0' would mean cutting the high bits to the width.
+    pif_Printf(buffer, sizeof(buffer), "%04b|%4b", 5u, 5u);
+    CHECK(!strcmp(buffer, " 101| 101"));
+    // A width wider than the number buffer is cut to it.
+    pif_Printf(buffer, sizeof(buffer), "%040u", 1u);
+    CHECK(strlen(buffer) == 32);
+}
+
+static void testNumberDropped(void)
+{
+    char buffer[16];
+
+    // Ten digits do not fit in the six characters of room, so the number is dropped whole -- and the
+    // argument after it is still the right one.
+    memset(buffer, 0x7F, sizeof(buffer));
+    pif_Printf(buffer, 7, "%0u%d", 4294967295u, 5);
+    CHECK(!strcmp(buffer, "5"));
+    // Nothing was written past the end of the buffer it was given.
+    CHECK(buffer[7] == 0x7F && buffer[15] == 0x7F);
+    // The same of the hex conversions and of a padded decimal with a sign.
+    pif_Printf(buffer, 7, "%lx|%d", 0xABCDEF12ul, 6);
+    CHECK(!strcmp(buffer, "|6"));
+    pif_Printf(buffer, 5, "%06d|%d", -1234567, 7);
+    CHECK(!strcmp(buffer, "|7"));
+}
+
 static void testString(void)
 {
     char buffer[16];
@@ -78,6 +116,8 @@ int main(void)
         void (*fn)(void);
     } tests[] = {
         { "integer", testInteger },
+        { "zero padded", testZeroPadded },
+        { "number dropped", testNumberDropped },
         { "string", testString },
         { "float", testFloat },
         { "float dropped", testFloatDropped },

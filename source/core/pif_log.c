@@ -12,7 +12,7 @@
 // The print functions, the log buffer and the outputs, with an optional command line.
 
 #define PREFIX_LINE_SIZE	10		// "\nSS.mmm X "
-#define PREFIX_SIZE			32		// The time line of 16 bytes, the line prefix and the terminator
+#define PREFIX_SIZE			48		// The time line of 25 bytes, the line prefix and the terminator
 
 // A piece of the log buffer: type, prefix length and text length, then the prefix and the text.
 #define PIECE_HEADER		3
@@ -285,6 +285,24 @@ static const struct {
 		{ NULL, NULL }
 };
 
+// How many decimal numbers it read, the ones after the first behind sep. strtoul() rather than sscanf(): scanf
+// would link the input formatting of the C library, and its heap with it, into every firmware that has this
+// command -- 3.2 KB of flash and the malloc of newlib-nano on a Cortex-M4.
+static int _numbers(const char *p_text, char sep, unsigned long *p_out, int most)
+{
+	char *p_end;
+	int n = 0;
+
+	while (n < most) {
+		p_out[n] = strtoul(p_text, &p_end, 10);
+		if (p_end == p_text) break;		// no digits there
+		n++;
+		if (*p_end != sep) break;
+		p_text = p_end + 1;
+	}
+	return n;
+}
+
 int pifLog_CmdHelp(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry)
 {
     int i;
@@ -316,6 +334,57 @@ int pifLog_CmdPrintVersion(int argc, char *argv[], const struct StPifLogCmdEntry
 	(void)p_entry;
 
 	pifLog_Printf(LT_NONE, "PIF Version: %d.%d.%d %s\n", PIF_VERSION_MAJOR, PIF_VERSION_MINOR, PIF_VERSION_PATCH, __DATE__);
+	return PIF_LOG_CMD_NO_ERROR;
+}
+
+// date                              prints the date and the time it keeps
+// date <yyyy/mm/dd>                 sets the date and leaves the time of day running
+// date <yyyy/mm/dd> <hh:mm[:ss]>    sets both
+//
+// A two digit year is 20yy. Seconds left out are the ones running now. What pif_SetDateTime() refuses -- a
+// month of 13, the 30th of February -- comes back as an error instead of being passed over in silence.
+int pifLog_CmdDate(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry)
+{
+	unsigned long value[3];
+	uint32_t state;
+	int n;
+	PifDateTime dt;
+
+	(void)p_entry;
+
+	if (argc > 0) {
+		if (_numbers(argv[0], '/', value, 3) < 3) return PIF_LOG_CMD_INVALID_ARG;
+		// Checked against what the fields are kept in before pif_SetDateTime() sees them: a month of 269 would
+		// be cut to 13 by the cast and a year of 9999 to 79, and either would come out as a date of its own.
+		if (value[0] > 2255 || value[1] > 255 || value[2] > 255) return PIF_LOG_CMD_INVALID_ARG;
+		if (value[0] > 99 && value[0] < 2000) return PIF_LOG_CMD_INVALID_ARG;
+		// The clock as it runs now, so that what is not given keeps going. The sub-second is pif_timer1ms:
+		// pif_datetime.millisecond is only what the clock was last set with and does not move.
+		state = pif_IrqDisable();
+		dt = pif_datetime;
+		dt.millisecond = pif_timer1ms;
+		pif_IrqRestore(state);
+		dt.year = (uint8_t)(value[0] < 100 ? value[0] : value[0] - 2000);
+		dt.month = (uint8_t)value[1];
+		dt.day = (uint8_t)value[2];
+		if (argc > 1) {
+			n = _numbers(argv[1], ':', value, 3);
+			if (n < 2) return PIF_LOG_CMD_INVALID_ARG;
+			if (value[0] > 255 || value[1] > 255 || (n > 2 && value[2] > 255)) return PIF_LOG_CMD_INVALID_ARG;
+			dt.hour = (uint8_t)value[0];
+			dt.minute = (uint8_t)value[1];
+			if (n > 2) dt.second = (uint8_t)value[2];
+		}
+		if (!pif_SetDateTime(&dt)) return PIF_LOG_CMD_INVALID_ARG;
+	}
+
+	// One reading of the lot: the 1ms tick may roll a second, or a day, between two fields, and the order the
+	// arguments of a call are read in is the compiler's to choose.
+	state = pif_IrqDisable();
+	dt = pif_datetime;
+	pif_IrqRestore(state);
+	pifLog_Printf(LT_NONE, "Date: %04u/%02u/%02u %02u:%02u:%02u\n", 2000 + dt.year, dt.month, dt.day,
+			dt.hour, dt.minute, dt.second);
 	return PIF_LOG_CMD_NO_ERROR;
 }
 
@@ -986,30 +1055,48 @@ static void _printLog(PifLogType type, const char *p_prefix, const char *p_text)
 // Writes into p_buf what goes before the text of a line of this type, and returns its length.
 static int _makePrefix(PifLogType type, char *p_buf)
 {
+	PifDateTime now;
+	uint16_t ms;
+	uint32_t state;
 	int offset = 0;
 
 	p_buf[0] = 0;
 	if (type < LT_INFO || type > LT_COMM) return 0;
 
-	if (s_minute != pif_datetime.minute) {
+	// One reading of the clock: the 1ms tick may roll a second, or a day, between two of the fields.
+	state = pif_IrqDisable();
+	now = pif_datetime;
+	ms = pif_timer1ms;
+	pif_IrqRestore(state);
+
+	// The first line of a minute brings the time line: the date and the time of day, so a log read later or
+	// kept in a file says which day and which minute its lines are of. A board whose clock nothing has set
+	// reads 00/01/01 00:00, which says that much as well.
+	if (s_minute != now.minute) {
 		p_buf[offset++] = '\n';
-		offset += pif_DecToString(p_buf + offset, (uint32_t)pif_datetime.second, 2);
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.second, 2);
 		p_buf[offset++] = '.';
-		offset += pif_DecToString(p_buf + offset, (uint32_t)pif_timer1ms, 3);
+		offset += pif_DecToString(p_buf + offset, (uint32_t)ms, 3);
 		p_buf[offset++] = ' ';
 		p_buf[offset++] = 'T';
 		p_buf[offset++] = ' ';
-		offset += pif_DecToString(p_buf + offset, (uint32_t)pif_datetime.hour, 2);
-		p_buf[offset++] = ':';
-		offset += pif_DecToString(p_buf + offset, (uint32_t)pif_datetime.minute, 2);
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.year, 2);
+		p_buf[offset++] = '/';
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.month, 2);
+		p_buf[offset++] = '/';
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.day, 2);
 		p_buf[offset++] = ' ';
-		s_minute = pif_datetime.minute;
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.hour, 2);
+		p_buf[offset++] = ':';
+		offset += pif_DecToString(p_buf + offset, (uint32_t)now.minute, 2);
+		p_buf[offset++] = ' ';
+		s_minute = now.minute;
 	}
 
 	p_buf[offset++] = '\n';
-	offset += pif_DecToString(p_buf + offset, (uint32_t)pif_datetime.second, 2);
+	offset += pif_DecToString(p_buf + offset, (uint32_t)now.second, 2);
 	p_buf[offset++] = '.';
-	offset += pif_DecToString(p_buf + offset, (uint32_t)pif_timer1ms, 3);
+	offset += pif_DecToString(p_buf + offset, (uint32_t)ms, 3);
 	p_buf[offset++] = ' ';
 	p_buf[offset++] = type_ch[type - LT_INFO];
 	p_buf[offset++] = ' ';
