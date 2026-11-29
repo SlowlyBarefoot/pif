@@ -293,7 +293,11 @@ void pifLog_Print(PifLogType type, const char* p_string);
 
 /**
  * @brief Formats and writes a line, with a time stamp and the type letter for LT_INFO, LT_WARN, LT_ERROR
- *        and LT_COMM. The format is that of pif_PrintFormat() and the line is cut at PIF_LOG_LINE_SIZE.
+ *        and LT_COMM. The format is that of pif_PrintFormat() and the line is cut at PIF_LOG_LINE_SIZE,
+ *        the prefix counted in it: a line with a prefix has PIF_LOG_LINE_SIZE - 10 bytes to be written in.
+ *        A conversion that does not fit in what is left of that is left out whole, not cut short, so the
+ *        line comes out looking complete with one value silently missing. A line that loses a number is
+ *        asking for a larger PIF_LOG_LINE_SIZE.
  * @param type Type of the line.
  * @param p_format Format string, followed by its arguments.
  */

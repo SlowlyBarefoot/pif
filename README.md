@@ -207,6 +207,12 @@ Which storage module fits which media:
 | --- | --- |
 | MCU internal flash | `pif_flash` |
 | SPI NOR flash, files | `pif_nor_flash` + `pif_littlefs` |
+| SD / microSD card | `pif_sd` + `pif_sd_spi` (SPI mode) or `pif_sd_sdio` (SD mode, an SDIO/SDMMC peripheral) |
+
+`storage/pif_sd` is the card as its clients see it: 512-byte sectors, read and written the same whichever bus
+the card is wired to. One of the two bus modules fills it in, and a client keeps only the `PifSd *`. SPI mode
+needs no more than an SPI port and a chip select; SD mode gives four data lines and a CRC the peripheral checks
+by itself, so it is both faster and safer where the board wires it.
 
 ## Integration Model
 

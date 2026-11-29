@@ -20,7 +20,8 @@ typedef enum
 	EMU_NO_CARD,
 	EMU_SDSC_V1,
 	EMU_SDSC_V2,
-	EMU_SDHC
+	EMU_SDHC,
+	EMU_STUCK_BUSY			// a card left part way through a program cycle: it holds MISO low and never lets go
 } EmuCardKind;
 
 typedef enum
@@ -32,7 +33,7 @@ typedef enum
 } EmuMode;
 
 static EmuCardKind s_emu_kind = EMU_SDHC;
-static uint8_t s_emu_media[EMU_SECTORS][PIF_SD_SPI_SECTOR_SIZE];
+static uint8_t s_emu_media[EMU_SECTORS][PIF_SD_SECTOR_SIZE];
 static BOOL s_emu_cs;
 static BOOL s_emu_idle = TRUE;
 static BOOL s_emu_app;
@@ -52,7 +53,7 @@ static int s_emu_busy;
 static BOOL s_emu_multi;
 static uint32_t s_emu_sector;
 static int s_emu_data_len;
-static uint8_t s_emu_data[PIF_SD_SPI_SECTOR_SIZE + 2];
+static uint8_t s_emu_data[PIF_SD_SECTOR_SIZE + 2];
 
 
 static void _emuReset(EmuCardKind kind)
@@ -84,7 +85,7 @@ static void _emuPushSector(uint32_t sector)
 	s_emu_out_head = s_emu_out_len = 0;
 	_emuPush(0xFF);
 	_emuPush(0xFE);
-	for (i = 0; i < PIF_SD_SPI_SECTOR_SIZE; i++) _emuPush(s_emu_media[sector][i]);
+	for (i = 0; i < PIF_SD_SECTOR_SIZE; i++) _emuPush(s_emu_media[sector][i]);
 	_emuPush(0x12);		// CRC, not checked
 	_emuPush(0x34);
 }
@@ -114,8 +115,8 @@ static void _emuCsd(uint8_t *p)
 static BOOL _emuSector(uint32_t arg, uint32_t *p_sector)
 {
 	if (s_emu_kind != EMU_SDHC) {
-		if (arg % PIF_SD_SPI_SECTOR_SIZE) return FALSE;
-		arg /= PIF_SD_SPI_SECTOR_SIZE;
+		if (arg % PIF_SD_SECTOR_SIZE) return FALSE;
+		arg /= PIF_SD_SECTOR_SIZE;
 	}
 	if (arg >= EMU_SECTORS) return FALSE;
 	*p_sector = arg;
@@ -167,7 +168,7 @@ static void _emuCommand(void)
 		_emuPush(0xFF); _emuPush(0x80); _emuPush(0x00);
 		break;
 	case 16:
-		_emuPush(arg == PIF_SD_SPI_SECTOR_SIZE ? r1 : (r1 | 0x40));
+		_emuPush(arg == PIF_SD_SECTOR_SIZE ? r1 : (r1 | 0x40));
 		break;
 	case 9:
 		_emuPush(r1);
@@ -182,7 +183,7 @@ static void _emuCommand(void)
 		_emuPush(0x00);
 		_emuPush(0xFF);
 		_emuPush(0xFE);
-		for (i = 0; i < PIF_SD_SPI_SECTOR_SIZE; i++) _emuPush(s_emu_media[s_emu_sector][i]);
+		for (i = 0; i < PIF_SD_SECTOR_SIZE; i++) _emuPush(s_emu_media[s_emu_sector][i]);
 		_emuPush(0x00); _emuPush(0x00);
 		break;
 	case 18:
@@ -212,6 +213,8 @@ static uint8_t _emuByte(uint8_t in)
 
 	if (++s_emu_bytes % 64 == 0) pif_sigTimer1ms();
 	if (s_emu_kind == EMU_NO_CARD || !s_emu_cs) return 0xFF;
+	// A stuck card answers nothing but busy, which is the one thing a caller must not read as "no card".
+	if (s_emu_kind == EMU_STUCK_BUSY) return 0x00;
 
 	// What goes out on this byte.
 	if (s_emu_out_len) {
@@ -244,14 +247,14 @@ static uint8_t _emuByte(uint8_t in)
 
 	case EM_WRITE_DATA:
 		s_emu_data[s_emu_data_len++] = in;
-		if (s_emu_data_len == PIF_SD_SPI_SECTOR_SIZE + 2) {
+		if (s_emu_data_len == PIF_SD_SECTOR_SIZE + 2) {
 			s_emu_out_head = s_emu_out_len = 0;
 			if (s_emu_reject_write) {
 				_emuPush(0x0B);			// rejected, CRC error
 				s_emu_mode = s_emu_multi ? EM_WRITE_TOKEN : EM_CMD;
 				break;
 			}
-			memcpy(s_emu_media[s_emu_sector], s_emu_data, PIF_SD_SPI_SECTOR_SIZE);
+			memcpy(s_emu_media[s_emu_sector], s_emu_data, PIF_SD_SECTOR_SIZE);
 			_emuPush(0xE5);				// accepted (xxx0 0101)
 			s_emu_busy = EMU_BUSY_BYTES;
 			if (s_emu_multi) {
