@@ -148,6 +148,22 @@
 //#define PIF_QUAD_ENCODER_DATA_SIZE		8
 
 
+// -------- pifFatfs -----------------------------
+
+// Builds pif_fatfs, which needs FatFs (ff.c in the build, ff.h, diskio.h and an ffconf.h of yours on the
+// include path). It answers disk_read(), disk_write() and the rest with the pifSd_ functions.
+//#define PIF_USE_FATFS
+
+// Cards pifFatfs_AttachSd() takes, one per volume of FatFs. It has to be at least what the ffconf.h of the
+// build says: _VOLUMES on FatFs R0.12 and before, FF_VOLUMES after it.
+//#define PIF_FATFS_VOLUMES					1
+
+// Leaves get_fattime(), or ff_convert() and ff_wtoupper(), to the application. Without them pif_fatfs gives
+// the clock of pif as the file date, and converts the ASCII range of a long name.
+//#define PIF_FATFS_NO_FATTIME
+//#define PIF_FATFS_NO_CONVERT
+
+
 // -------- pifFlash -----------------------------
 
 // Largest program unit (flash word) a PifFlash accepts: 4 on STM32F4, 8 on G4, 32 on H743.

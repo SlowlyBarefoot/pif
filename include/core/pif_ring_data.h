@@ -5,6 +5,9 @@
  *
  * Used for queues of commands, frames and events. The writer adds a record and fills it in place, the reader
  * takes the oldest one.
+ *
+ * Which ring: this one for items that all have one size, pif_ring_buffer for a stream of bytes with no item
+ * boundaries, pif_ring_record for items of differing length that each say how long they are.
  */
 #ifndef PIF_RING_DATA_H
 #define PIF_RING_DATA_H

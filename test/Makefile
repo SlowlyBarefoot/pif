@@ -33,9 +33,9 @@ else
   RUN   = $1
 endif
 
-NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
+NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
            test_pif_dot_matrix test_pif_fnd test_pif_led test_pif_graphics test_pif_graphics_nofont test_pif_ssd1306 test_pif_tft_lcd test_pif_max7456 test_pif_modbus test_pif_modbus_nolog test_pif_rc_serial \
-           test_pif_nor_flash test_pif_sd_spi test_pif_sd_sdio \
+           test_pif_nor_flash test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
            test_pif_printf test_pif_printf_nofloat test_pif_ring_buffer_nolock test_pif_modbus_slave_min \
            test_pif_task_manager_nort test_pif_crc test_pif_pid_control_cs test_pif_motion_profile \
            test_pif_crc_table test_pif_keypad test_pif_joystick test_pif_log test_pif_log_cmd test_pif_encoding \
@@ -217,6 +217,10 @@ SD_SPI_DEP := $(addprefix $(ROOT)/include/storage/, pif_sd.h pif_sd_spi.h) stora
 SD_SDIO_SRC := storage/test_pif_sd_sdio.c $(addprefix $(ROOT)/source/storage/, pif_sd.c pif_sd_sdio.c) \
                $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
 SD_SDIO_DEP := $(addprefix $(ROOT)/include/storage/, pif_sd.h pif_sd_sdio.h) storage/sdio_emu.h
+# pifFatLocate_File over a FAT16 and a FAT32 volume that are synthesized sector by sector.
+FAT_LOCATE_SRC := storage/test_pif_fat_locate.c $(addprefix $(ROOT)/source/storage/, pif_sd.c pif_fat_locate.c) \
+                  $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+FAT_LOCATE_DEP := $(addprefix $(ROOT)/include/storage/, pif_sd.h pif_fat_locate.h)
 # littlefs on pif_nor_flash. littlefs is not part of pif, so this one is not in "run": give the directory it is in,
 #   make -C test LFS_DIR=path/to/littlefs run-test_pif_littlefs
 LITTLEFS_SRC := storage/test_pif_littlefs.c $(addprefix $(ROOT)/source/storage/, pif_littlefs.c pif_nor_flash.c) \
@@ -259,7 +263,8 @@ run: $(addprefix run-, $(NAMES))
 run-test_pif_bst_key8: run-test_pif_bst
 run-test_pif_ring_buffer: run-test_pif_bst_key8
 run-test_pif_ring_data: run-test_pif_ring_buffer
-run-test_pif_sequence: run-test_pif_ring_data
+run-test_pif_ring_record: run-test_pif_ring_data
+run-test_pif_sequence: run-test_pif_ring_record
 run-test_pif_timer: run-test_pif_sequence
 run-test_pif_pwm_gen: run-test_pif_timer
 run-test_pif_collect_signal: run-test_pif_pwm_gen
@@ -304,6 +309,7 @@ run-test_pif_rc_serial: run-test_pif_modbus_nolog
 run-test_pif_nor_flash: run-test_pif_rc_serial
 run-test_pif_sd_spi: run-test_pif_nor_flash
 run-test_pif_sd_sdio: run-test_pif_sd_spi
+run-test_pif_fat_locate: run-test_pif_sd_sdio
 run-test_pif_printf: run-test_pif_sd_sdio
 run-test_pif_printf_nofloat: run-test_pif_printf
 run-test_pif_ring_buffer_nolock: run-test_pif_printf_nofloat
@@ -341,6 +347,10 @@ $(BUILD)/test_pif_ring_buffer$(EXE): core/test_pif_ring_buffer.c $(ROOT)/source/
 
 $(BUILD)/test_pif_ring_data$(EXE): core/test_pif_ring_data.c $(ROOT)/source/core/pif_ring_data.c \
                                   $(ROOT)/include/core/pif_ring_data.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) $(filter %.c,$^) -o $@
+
+$(BUILD)/test_pif_ring_record$(EXE): core/test_pif_ring_record.c $(ROOT)/source/core/pif_ring_record.c \
+                                    $(ROOT)/include/core/pif_ring_record.h | $(BUILD)
 	$(CC) $(CFLAGS) $(INC) $(filter %.c,$^) -o $@
 
 $(BUILD)/test_pif_sequence$(EXE):core/test_pif_sequence.c $(ROOT)/source/core/pif_sequence.c \
@@ -497,6 +507,9 @@ $(BUILD)/test_pif_rc_serial$(EXE): $(RC_SERIAL_SRC) $(RC_SERIAL_DEP) | $(BUILD)
 
 $(BUILD)/test_pif_nor_flash$(EXE): $(NOR_FLASH_SRC) $(NOR_FLASH_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(NOR_FLASH_SRC) -o $@
+
+$(BUILD)/test_pif_fat_locate$(EXE): $(FAT_LOCATE_SRC) $(FAT_LOCATE_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(FAT_LOCATE_SRC) -o $@
 
 $(BUILD)/test_pif_sd_spi$(EXE): $(SD_SPI_SRC) $(SD_SPI_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(SD_SPI_SRC) -o $@

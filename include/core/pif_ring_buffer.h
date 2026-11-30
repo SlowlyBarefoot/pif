@@ -5,6 +5,9 @@
  *
  * Used by the UART and the stream drivers. When full, a buffer can refuse new data or chop off old data by a
  * character or a length.
+ *
+ * Which ring: this one for a stream of bytes with no item boundaries, pif_ring_data for items that all have
+ * one size, pif_ring_record for items of differing length that each say how long they are.
  */
 #ifndef PIF_RING_BUFFER_H
 #define PIF_RING_BUFFER_H
