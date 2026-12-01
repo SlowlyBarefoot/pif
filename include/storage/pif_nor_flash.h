@@ -11,7 +11,17 @@
  * of the page, which this takes care of. That is the media littlefs is built for, which
  * pif_littlefs puts on top of this.
  *
- * Addresses are three bytes, so at most the first 16MB of a larger device are reached.
+ * Addresses are three bytes, so at most the first 16MB of a larger device are reached. Define
+ * PIF_USE_NOR_FLASH_EXTENDED_ADDRESS to reach the rest. The bits above 24 of an address then go into the
+ * extended address register of the device (0xC5, behind a write enable of its own), which names the 16MB bank
+ * the three address bytes of every command count in, and which every device larger than 16MB has: a Winbond
+ * W25Q256, a Macronix MX25L256 or MX25L512, a GigaDevice GD25Q256, an ISSI IS25LP256. The register is written
+ * only when the bank changes, so a file system that stays in one costs nothing more, and a read that would
+ * cross a bank boundary is split, because the device steps its own address on but never the register. A device
+ * of 16MB or less leaves the register alone, so one build drives both.
+ *
+ * The 4-byte address commands of such devices (0x13, 0x12, 0x21) are not used instead: a command and four
+ * address bytes are five bytes, and a device of a pif bus carries a command and an address of four together.
  *
  * The SPI port needs act_transfer for the commands without data, act_read and act_write for the
  * ones with data. act_read and act_write send the isize bytes of the internal address high byte
@@ -33,8 +43,17 @@
 #define PIF_NOR_FLASH_PAGE_SIZE		256	///< Bytes of a program page
 #define PIF_NOR_FLASH_SECTOR_SIZE	4096	///< Bytes of an erase sector
 
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+/// Largest capacity the extended address register and the three address bytes under it reach, which is more
+/// than the density byte of a JEDEC ID can name.
+#define PIF_NOR_FLASH_MAX_CAPACITY	0x80000000UL
+#else
 /// Largest capacity three address bytes reach.
 #define PIF_NOR_FLASH_MAX_CAPACITY	0x1000000UL
+#endif
+
+/// Bytes of one bank, which is what three address bytes reach.
+#define PIF_NOR_FLASH_BANK_SIZE		0x1000000UL
 
 
 /**
@@ -55,6 +74,10 @@ typedef struct StPifNorFlash
 
 	// Private Member Variable
 	BOOL __erasing;					///< An erase was started and has not been seen over yet
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+	BOOL __extended;				///< The device reaches past 16MB, so the extended address register is used
+	uint8_t __bank;					///< What the register holds, the address bits above 24
+#endif
 } PifNorFlash;
 
 

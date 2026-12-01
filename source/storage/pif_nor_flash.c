@@ -9,6 +9,15 @@
 #define CMD_SECTOR_ERASE		0x20
 #define CMD_CHIP_ERASE			0xC7
 #define CMD_JEDEC_ID			0x9F
+#define CMD_WRITE_EXT_ADDR		0xC5
+
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+/// The three address bytes of a command, which count inside the bank the extended address register names.
+#define ADDR_IN_BANK(ADDR)		((ADDR) & (PIF_NOR_FLASH_BANK_SIZE - 1))
+#else
+/// Three address bytes reach the whole device, so an address is what it is.
+#define ADDR_IN_BANK(ADDR)		(ADDR)
+#endif
 
 #define SR_BUSY					0x01
 #define SR_WEL					0x02
@@ -103,6 +112,34 @@ static BOOL _writeEnable(PifNorFlash* p_owner)
 	return TRUE;
 }
 
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+
+/**
+ * @fn _setBank
+ * @brief Puts the bits above 24 of an address into the extended address register, where they are not in it
+ *        already. On a device of 16MB or less there is no register to keep and nothing is sent.
+ * @param p_owner Pointer to the flash instance.
+ * @param addr Address the next command carries.
+ * @return TRUE when the register holds the bank of the address, otherwise FALSE with pif_error set.
+ */
+static BOOL _setBank(PifNorFlash* p_owner, uint32_t addr)
+{
+	uint8_t command[2];
+	uint8_t bank = (uint8_t)(addr / PIF_NOR_FLASH_BANK_SIZE);
+
+	if (!p_owner->__extended || bank == p_owner->__bank) return TRUE;
+
+	// The register is written like anything else of the device: behind a write enable, which it clears again.
+	if (!_writeEnable(p_owner)) return FALSE;
+	command[0] = CMD_WRITE_EXT_ADDR;
+	command[1] = bank;
+	if (!_command(p_owner, command, 2)) return FALSE;
+	p_owner->__bank = bank;
+	return TRUE;
+}
+
+#endif	// PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+
 /**
  * @fn _isInRange
  * @brief Checks that an area lies inside the part of the device that is reached.
@@ -174,6 +211,16 @@ BOOL pifNorFlash_Init(PifNorFlash* p_owner, PifId id, PifSpiPort* p_port, void* 
 		capacity = 1UL << p_jedec[2];
 	}
 	p_owner->_capacity = capacity > PIF_NOR_FLASH_MAX_CAPACITY ? PIF_NOR_FLASH_MAX_CAPACITY : capacity;
+
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+	if (p_owner->_capacity > PIF_NOR_FLASH_BANK_SIZE) {
+		p_owner->__extended = TRUE;
+		// A reset of the MCU alone leaves the register of the device as it was, so it is written here whatever
+		// it held. No bank of a device this size is 0xFF.
+		p_owner->__bank = 0xFF;
+		if (!_setBank(p_owner, 0)) goto fail;
+	}
+#endif
 	return TRUE;
 
 fail:
@@ -195,6 +242,10 @@ void pifNorFlash_Clear(PifNorFlash* p_owner)
 
 BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size_t size)
 {
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+	size_t len;
+#endif
+
 	if (!p_owner || !p_data) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
@@ -203,9 +254,27 @@ BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size
 	if (!_isInRange(p_owner, addr, size)) return FALSE;
 	if (!_isFree(p_owner)) return FALSE;
 
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+	// The device steps its own address on but never the extended address register, so a read that would run
+	// past the end of the bank gives up what lies in this one first, and what is left goes out below with the
+	// next bank in the register. A read inside one bank, which is every read of a device of 16MB or less,
+	// comes to none of this.
+	while (p_owner->__extended && size > PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr)) {
+		len = PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr);
+		if (!_setBank(p_owner, addr)) return FALSE;
+		if (!pifDeviceReg_Read(p_owner->_p_device, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
+				p_data, len)) return FALSE;
+
+		addr += len;
+		p_data += len;
+		size -= len;
+	}
+	if (!_setBank(p_owner, addr)) return FALSE;
+#endif
 	// The device steps the address on by itself, across pages and sectors. A port that splits the read sends
-	// each piece with the address plus what was read, which stays clear of the command byte below 16MB.
-	return pifDeviceReg_Read(p_owner->_p_device, ((uint32_t)CMD_READ_DATA << 24) | addr, 4, p_data, size);
+	// each piece with the address plus what was read, which stays clear of the command byte inside a bank.
+	return pifDeviceReg_Read(p_owner->_p_device, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
+			p_data, size);
 }
 
 BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_data, size_t size)
@@ -229,8 +298,14 @@ BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_d
 		// Every program needs a write enable of its own, so a port must not split one into pieces.
 		if (max_size && len > max_size) len = max_size;
 
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+		// A page never crosses a bank, so the bank of the first byte carries the whole piece. Before the write
+		// enable of the program, because writing the register takes a write enable of its own.
+		if (!_setBank(p_owner, addr)) return FALSE;
+#endif
 		if (!_writeEnable(p_owner)) return FALSE;
-		if (!pifDeviceReg_Write(p_owner->_p_device, ((uint32_t)CMD_PAGE_PROGRAM << 24) | addr, 4, (uint8_t*)p_data, len)) return FALSE;
+		if (!pifDeviceReg_Write(p_owner->_p_device, ((uint32_t)CMD_PAGE_PROGRAM << 24) | ADDR_IN_BANK(addr), 4,
+				(uint8_t*)p_data, len)) return FALSE;
 		if (!_waitReady(p_owner, p_owner->program_timeout)) return FALSE;
 
 		addr += len;
@@ -257,9 +332,15 @@ BOOL pifNorFlash_StartEraseSector(PifNorFlash* p_owner, uint32_t addr)
 		return FALSE;
 	}
 	if (!_isInRange(p_owner, addr, 1)) return FALSE;
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+	// Before the write enable of the erase, because writing the register takes a write enable of its own, and
+	// after the check _startErase would make, because the register is of no use while an erase is still going.
+	if (!_isFree(p_owner)) return FALSE;
+	if (!_setBank(p_owner, addr)) return FALSE;
+#endif
 
 	command[0] = CMD_SECTOR_ERASE;
-	command[1] = (addr >> 16) & 0xFF;
+	command[1] = (ADDR_IN_BANK(addr) >> 16) & 0xFF;
 	command[2] = (addr >> 8) & 0xFF;
 	command[3] = addr & 0xFF;
 	return _startErase(p_owner, command, 4);

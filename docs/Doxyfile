@@ -75,6 +75,7 @@ PREDEFINED             = PIF_COLLECT_SIGNAL \
                          PIF_USE_BLOCK_TIME \
                          PIF_USE_TASK_STATISTICS \
                          PIF_USE_LITTLEFS \
+                         PIF_USE_NOR_FLASH_EXTENDED_ADDRESS \
                          PIF_LOG_COMMAND \
                          PIF_NF_INT_BITS=16 \
                          PIF_NF_INT_WIDE_T=int32_t

@@ -25,6 +25,13 @@ static int s_emu_cut_after = -1;		// Programs that go through before the power i
 static BOOL s_emu_power_cut;			// The power was cut: nothing more is programmed or erased
 static BOOL s_emu_crossed_page;			// A program went past the end of its page
 static BOOL s_emu_ignored;				// A program or erase came without the write enable, or while busy
+static uint8_t s_emu_ear;				// Extended address register: the bank the three address bytes count in
+static int s_emu_ear_writes;			// Times it was written
+static uint32_t s_emu_last_addr;		// Where the read, program or erase that came last went, bank and all
+
+// The media is one bank wide and lies in every bank, so an address says which bank was named without the
+// emulator having to hold a device of 32MB.
+#define EMU_FULL_ADDR(ADDR24)	(((uint32_t)s_emu_ear << 24) | (ADDR24))
 
 
 static void _emuReset(void)
@@ -37,6 +44,9 @@ static void _emuReset(void)
     s_emu_power_cut = FALSE;
     s_emu_crossed_page = FALSE;
     s_emu_ignored = FALSE;
+    s_emu_ear = 0;
+    s_emu_ear_writes = 0;
+    s_emu_last_addr = 0;
 }
 
 static BOOL _emuMayChange(void)
@@ -64,10 +74,19 @@ static void _emuTransfer(PifSpiDevice *p_owner, uint8_t* p_write, uint8_t* p_rea
 
     case 0x20:
         if (size != 4 || !_emuMayChange()) break;
-        addr = ((uint32_t)p_write[1] << 16 | p_write[2] << 8 | p_write[3]) % EMU_CAPACITY;
+        addr = (uint32_t)p_write[1] << 16 | p_write[2] << 8 | p_write[3];
+        s_emu_last_addr = EMU_FULL_ADDR(addr);
+        addr %= EMU_CAPACITY;
         memset(s_emu_media + addr / EMU_SECTOR * EMU_SECTOR, 0xFF, EMU_SECTOR);
         s_emu_erase_count++;
         s_emu_busy = s_emu_busy_reads;
+        break;
+
+    // Write Extended Address Register, which takes the write enable like a program does.
+    case 0xC5:
+        if (size != 2 || !_emuMayChange()) break;
+        s_emu_ear = p_write[1];
+        s_emu_ear_writes++;
         break;
 
     case 0xC7:
@@ -103,6 +122,7 @@ static BOOL _emuRead(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8
             return TRUE;
         }
         addr = iaddr & 0xFFFFFF;
+        s_emu_last_addr = EMU_FULL_ADDR(addr);
         for (i = 0; i < size; i++) p_data[i] = s_emu_media[(addr + i) % EMU_CAPACITY];
         return TRUE;
     }
@@ -124,6 +144,7 @@ static BOOL _emuWrite(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint
     }
 
     addr = iaddr & 0xFFFFFF;
+    s_emu_last_addr = EMU_FULL_ADDR(addr);
     page = addr / EMU_PAGE * EMU_PAGE;
     if (addr % EMU_PAGE + size > EMU_PAGE) s_emu_crossed_page = TRUE;
     for (i = 0; i < size; i++) {

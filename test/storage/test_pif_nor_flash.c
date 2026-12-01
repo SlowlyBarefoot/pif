@@ -56,7 +56,8 @@ static void testInit(void)
     pifNorFlash_Clear(&s_flash);
     s_emu_jedec[2] = 0x19;
     CHECK(pifNorFlash_Init(&s_flash, PIF_ID_AUTO, &s_emu_port, NULL, 0));
-    CHECK(s_flash._capacity == PIF_NOR_FLASH_MAX_CAPACITY);
+    // 32MB, which is cut to what the address bytes reach unless the extended address register carries the rest.
+    CHECK(s_flash._capacity == (0x2000000UL > PIF_NOR_FLASH_MAX_CAPACITY ? PIF_NOR_FLASH_MAX_CAPACITY : 0x2000000UL));
 
     // An ID that does not give the capacity as a power of two needs it given.
     pifNorFlash_Clear(&s_flash);
@@ -157,6 +158,78 @@ static void testEraseLeftAlone(void)
     CHECK(s_emu_media[0x8000] == 0xFF && !s_emu_ignored);
 }
 
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+
+// A device of 32MB, which is two banks.
+static BOOL _setUpBig(void)
+{
+    pifNorFlash_Clear(&s_flash);
+    if (!_emuInit()) return FALSE;
+    s_emu_jedec[0] = 0xEF;
+    s_emu_jedec[1] = 0x40;
+    s_emu_jedec[2] = 0x19;
+    s_emu_busy_reads = 2;
+    return pifNorFlash_Init(&s_flash, PIF_ID_AUTO, &s_emu_port, NULL, 0);
+}
+
+static void testExtendedAddress(void)
+{
+    uint8_t data[32], read[32];
+    size_t i;
+
+    CHECK(_setUpBig());
+    CHECK(s_flash._capacity == 0x2000000UL);
+    // The register is written once at the start, because a reset of the MCU alone leaves it as it was.
+    CHECK(s_emu_ear == 0 && s_emu_ear_writes == 1);
+
+    // Above 16MB the register names the bank and the command carries the rest of the address.
+    _fill(data, sizeof(data), 0x40);
+    CHECK(pifNorFlash_Program(&s_flash, 0x01002000, data, sizeof(data)));
+    CHECK(s_emu_ear == 1 && s_emu_ear_writes == 2 && s_emu_last_addr == 0x01002000);
+    memset(read, 0, sizeof(read));
+    CHECK(pifNorFlash_Read(&s_flash, 0x01002000, read, sizeof(read)));
+    CHECK(!memcmp(data, read, sizeof(data)) && s_emu_last_addr == 0x01002000);
+    // The bank is in the register already, so nothing more goes to it.
+    CHECK(s_emu_ear_writes == 2);
+
+    // An erase names its bank the same way, and the write enable of the register does not take the one the
+    // erase needs.
+    CHECK(pifNorFlash_EraseSector(&s_flash, 0x01003000));
+    CHECK(s_emu_ear == 1 && s_emu_last_addr == 0x01003000 && !s_emu_ignored);
+
+    // Below 16MB again, which is bank 0.
+    CHECK(pifNorFlash_Read(&s_flash, 0x2000, read, sizeof(read)));
+    CHECK(s_emu_ear == 0 && s_emu_ear_writes == 3 && s_emu_last_addr == 0x2000);
+
+    // A read across the end of a bank is split, because the device steps its own address on but not the
+    // register. The media of the emulator lies in every bank, so the two pieces come from its two ends.
+    for (i = 0; i < 8; i++) {
+        s_emu_media[EMU_CAPACITY - 8 + i] = (uint8_t)(0xA0 + i);
+        s_emu_media[i] = (uint8_t)(0xB0 + i);
+    }
+    memset(read, 0, sizeof(read));
+    CHECK(pifNorFlash_Read(&s_flash, 0x00FFFFF8, read, 16));
+    for (i = 0; i < 8; i++) {
+        CHECK(read[i] == 0xA0 + i && read[8 + i] == 0xB0 + i);
+    }
+    CHECK(s_emu_ear == 1 && s_emu_last_addr == 0x01000000);
+
+    // A program across it is split as well, at the page boundary that the bank boundary is.
+    CHECK(pifNorFlash_EraseSector(&s_flash, 0x00FFF000));
+    CHECK(pifNorFlash_EraseSector(&s_flash, 0x01000000));
+    _fill(data, 16, 0x77);
+    CHECK(pifNorFlash_Program(&s_flash, 0x00FFFFF8, data, 16));
+    CHECK(!s_emu_crossed_page && !s_emu_ignored);
+    memset(read, 0, sizeof(read));
+    CHECK(pifNorFlash_Read(&s_flash, 0x00FFFFF8, read, 16));
+    CHECK(!memcmp(data, read, 16));
+
+    // Past the end of the device nothing goes out at all.
+    CHECK(!pifNorFlash_Read(&s_flash, 0x01FFFFF8, read, 16) && pif_error == E_INVALID_PARAM);
+}
+
+#endif  // PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+
 static const struct {
     void (*run)(void);
     const char *p_name;
@@ -165,6 +238,9 @@ static const struct {
     { testProgramRead, "program and read" },
     { testEraseSector, "erase sector" },
     { testEraseLeftAlone, "erase left alone" },
+#ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
+    { testExtendedAddress, "extended address register past 16MB" },
+#endif
 };
 
 static BOOL _portSetup(void)

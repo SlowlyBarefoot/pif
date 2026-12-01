@@ -253,7 +253,9 @@
 
 // -------- pifLittlefs --------------------------
 
-// Builds pif_littlefs, which needs littlefs (lfs.c, lfs_util.c and lfs.h) in the build.
+// Builds pif_littlefs, which needs littlefs (lfs.c, lfs_util.c and lfs.h) in the build. pifLittlefs_Init()
+// puts a file system on whatever medium the client gives it three functions for: an SPI NOR flash of
+// pif_nor_flash, the flash of the MCU, an FRAM, an SD card.
 //#define PIF_USE_LITTLEFS
 
 
@@ -314,6 +316,14 @@
 // Native MSPv2 ($X) next to MSPv1: each question is answered in its own frame. Not with the GPL pif_msp_v2.
 // PIF_USE_CRC8_DVB_S2_TABLE makes its CRC faster.
 //#define PIF_USE_MSP_V2
+
+
+// -------- pifNorFlash --------------------------
+
+// Reaches past the first 16MB of an SPI NOR flash: the address bits above 24 go into the extended
+// address register of the device (0xC5), which names the 16MB bank the three address bytes of each
+// command count in. A device of 16MB or less never touches the register, so one build drives both.
+//#define PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
 
 
 // -------- pifPmlcdI2c --------------------------

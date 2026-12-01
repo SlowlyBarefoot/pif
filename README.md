@@ -199,14 +199,17 @@ If you want faster build times, replace `GLOB_RECURSE` with an explicit source l
 
 ### Optional: littlefs
 
-`storage/pif_littlefs` puts [littlefs](https://github.com/littlefs-project/littlefs) (BSD-3-Clause) on an SPI NOR flash driven by `storage/pif_nor_flash`. littlefs is not bundled with PIF. To use it, add its `lfs.c` and `lfs_util.c` to your build, put `lfs.h` on the include path, and define `PIF_USE_LITTLEFS` in `pif_conf.h`. Without that macro `pif_littlefs.c` compiles to nothing, so the `GLOB_RECURSE` build above works with or without littlefs.
+`storage/pif_littlefs` puts [littlefs](https://github.com/littlefs-project/littlefs) (BSD-3-Clause) on a medium that is read, programmed and erased in blocks of one size. littlefs is not bundled with PIF. To use it, add its `lfs.c` and `lfs_util.c` to your build, put `lfs.h` on the include path, and define `PIF_USE_LITTLEFS` in `pif_conf.h`. Without that macro `pif_littlefs.c` compiles to nothing, so the `GLOB_RECURSE` build above works with or without littlefs.
+
+`pifLittlefs_Init()` takes an area of a medium through three functions and the geometry of the area, so `pif_littlefs` is tied to no driver of its own: an SPI NOR flash driven by `storage/pif_nor_flash`, the flash of the MCU, a QSPI flash driven by the HAL of the vendor, an FRAM, an SD card. The header has both examples, the three one-liners over `pif_nor_flash` and a worked one on the flash of an MCU, with what to watch for there: an area the linker keeps free of code, an erase that runs from RAM or with the interrupts off on a device of one bank, and the some 10,000 erases a page of it takes.
 
 Which storage module fits which media:
 
 | Media | Module |
 | --- | --- |
-| MCU internal flash | `pif_flash` |
-| SPI NOR flash, files | `pif_nor_flash` + `pif_littlefs` |
+| MCU internal flash, one record such as a settings image | `pif_flash` |
+| MCU internal flash, files | `pif_littlefs` over the flash driver of the vendor |
+| SPI NOR flash, files | `pif_nor_flash` + `pif_littlefs` (past 16MB with `PIF_USE_NOR_FLASH_EXTENDED_ADDRESS`) |
 | SD / microSD card | `pif_sd` + `pif_sd_spi` (SPI mode) or `pif_sd_sdio` (SD mode, an SDIO/SDMMC peripheral) |
 
 `storage/pif_sd` is the card as its clients see it: 512-byte sectors, read and written the same whichever bus
