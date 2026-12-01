@@ -7,6 +7,7 @@
 #define CTRL_DATA			0x40	// D/C# = 1, the bytes are pixels
 
 #define DEFAULT_CONTRAST	0xCF	// What a GM009605 is bright and even at, with the internal charge pump
+#define DEFAULT_CONTRAST_SH	0x80	// What a 1.3 inch SH1106 module is bright and even at
 
 #define COM_PINS_SEQUENTIAL	0x02	// Panels of 16 or 32 rows
 #define COM_PINS_ALTERNATIVE 0x12	// Panels of 64 rows, as the GM009605 has
@@ -154,11 +155,13 @@ static void _drawFillRect(PifGraphics *p_parent, uint16_t x1, uint16_t y1, uint1
 }
 
 BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, void *p_client,
-		uint8_t width, uint8_t height)
+		PifSsd1306Chip chip, uint8_t width, uint8_t height)
 {
 	PifI2cDevice *p_device;
+	uint8_t max_width = (chip == SSD1306_CHIP_SH1106) ? SH1106_WIDTH : SSD1306_WIDTH;
 
-	if (!p_owner || !p_port || !width || width > SSD1306_WIDTH ||
+	if (!p_owner || !p_port || !width || width > max_width ||
+			(chip != SSD1306_CHIP_SSD1306 && chip != SSD1306_CHIP_SH1106) ||
 			(height != 16 && height != 32 && height != SSD1306_HEIGHT)) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
@@ -171,7 +174,10 @@ BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t 
 	p_owner->parent._fn_draw_hor_line = _drawHorLine;
 	p_owner->parent._fn_draw_ver_line = _drawVerLine;
 	p_owner->parent._fn_draw_fill_rect = _drawFillRect;
+	p_owner->_chip = chip;
 	p_owner->_pages = height / 8;
+	// The panel of an SH1106 is narrower than its frame memory, and it is the middle of it that is wired up.
+	p_owner->_col_offset = (chip == SSD1306_CHIP_SH1106) ? (SH1106_WIDTH - width) / 2 : 0;
 
 	p_owner->__p_buffer = calloc((size_t)width * p_owner->_pages, sizeof(uint8_t));
 	if (!p_owner->__p_buffer) {
@@ -216,13 +222,16 @@ void pifSsd1306_Clear(PifSsd1306 *p_owner)
 
 BOOL pifSsd1306_Begin(PifSsd1306 *p_owner)
 {
-	uint8_t setup[25];
+	uint8_t setup[26];
 	uint8_t i = 0;
+	BOOL sh1106;
 
 	if (!p_owner || !p_owner->_p_device || !p_owner->__p_buffer) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
+
+	sh1106 = p_owner->_chip == SSD1306_CHIP_SH1106;
 
 	// Begin may run again with the panel in any state, so nothing of the last call is kept.
 	p_owner->__bt.begin = FALSE;
@@ -240,21 +249,28 @@ BOOL pifSsd1306_Begin(PifSsd1306 *p_owner)
 	setup[i++] = SSD1306_CMD_SET_DISP_OFFSET;
 	setup[i++] = 0x00;
 	setup[i++] = SSD1306_CMD_SET_START_LINE | 0x00;
-	setup[i++] = SSD1306_CMD_SET_CHARGE_PUMP;
-	setup[i++] = SSD1306_CHARGE_PUMP_ON;						// The module has no external VCC pin
-	setup[i++] = SSD1306_CMD_SET_MEMORY_MODE;
-	setup[i++] = SSD1306_MM_HORIZONTAL;							// What pifSsd1306_Update() sends its pages in
+	if (sh1106) {
+		setup[i++] = SSD1306_CMD_SET_DCDC;						// The charge pump of the SH1106, which has
+		setup[i++] = SH1106_DCDC_ON;							// a command of its own
+		setup[i++] = SSD1306_CMD_SET_PUMP_VOLTAGE | SH1106_PUMP_8_0V;
+	}
+	else {
+		setup[i++] = SSD1306_CMD_SET_CHARGE_PUMP;
+		setup[i++] = SSD1306_CHARGE_PUMP_ON;					// The module has no external VCC pin
+		setup[i++] = SSD1306_CMD_SET_MEMORY_MODE;				// What pifSsd1306_Update() sends its pages in.
+		setup[i++] = SSD1306_MM_HORIZONTAL;						// An SH1106 has page addressing and no other.
+	}
 	setup[i++] = SSD1306_CMD_SET_SEG_REMAP_ON;					// Column 0 at the left and row 0 at the top of
 	setup[i++] = SSD1306_CMD_SET_COM_SCAN_DEC;					// the module as it is built
 	setup[i++] = SSD1306_CMD_SET_COM_PINS;
 	setup[i++] = (p_owner->parent._height == SSD1306_HEIGHT) ? COM_PINS_ALTERNATIVE : COM_PINS_SEQUENTIAL;
 	setup[i++] = SSD1306_CMD_SET_CONTRAST;
-	setup[i++] = DEFAULT_CONTRAST;
+	setup[i++] = sh1106 ? DEFAULT_CONTRAST_SH : DEFAULT_CONTRAST;
 	setup[i++] = SSD1306_CMD_SET_PRECHARGE;
 	setup[i++] = 0xF1;											// Phase 1 of 1 clock, phase 2 of 15
 	setup[i++] = SSD1306_CMD_SET_VCOMH_DESELECT;
-	setup[i++] = 0x40;
-	setup[i++] = SSD1306_CMD_DEACTIVATE_SCROLL;
+	setup[i++] = sh1106 ? 0x35 : 0x40;							// What the datasheet of each asks for
+	if (!sh1106) setup[i++] = SSD1306_CMD_DEACTIVATE_SCROLL;	// An SH1106 scrolls no pixels of its own
 	setup[i++] = SSD1306_CMD_ENTIRE_DISP_OFF;					// Shows the frame memory, not every pixel
 	setup[i++] = SSD1306_CMD_SET_NORMAL_DISP;
 	if (!_writeCmd(p_owner, setup, i)) return FALSE;
@@ -280,7 +296,7 @@ fail:
 BOOL pifSsd1306_Update(PifSsd1306 *p_owner)
 {
 	uint8_t cmd[3];
-	uint8_t page, first, last;
+	uint8_t page, first, last, col;
 
 	if (!_checkBegin(p_owner)) return FALSE;
 
@@ -289,15 +305,26 @@ BOOL pifSsd1306_Update(PifSsd1306 *p_owner)
 		last = p_owner->__dirty_last[page];
 		if (first > last) continue;
 
-		cmd[0] = SSD1306_CMD_SET_PAGE_ADDR;
-		cmd[1] = page;
-		cmd[2] = page;
-		if (!_writeCmd(p_owner, cmd, 3)) return FALSE;
+		if (p_owner->_chip == SSD1306_CHIP_SH1106) {
+			// The SH1106 has no column window: the page and the first column are set, and its pointer then
+			// walks along the page by itself as the pixels come in.
+			col = first + p_owner->_col_offset;
+			cmd[0] = SSD1306_CMD_SET_PAGE_START | page;
+			cmd[1] = SSD1306_CMD_SET_LOW_COL | (col & 0x0F);
+			cmd[2] = SSD1306_CMD_SET_HIGH_COL | (col >> 4);
+			if (!_writeCmd(p_owner, cmd, 3)) return FALSE;
+		}
+		else {
+			cmd[0] = SSD1306_CMD_SET_PAGE_ADDR;
+			cmd[1] = page;
+			cmd[2] = page;
+			if (!_writeCmd(p_owner, cmd, 3)) return FALSE;
 
-		cmd[0] = SSD1306_CMD_SET_COL_ADDR;
-		cmd[1] = first;
-		cmd[2] = last;
-		if (!_writeCmd(p_owner, cmd, 3)) return FALSE;
+			cmd[0] = SSD1306_CMD_SET_COL_ADDR;
+			cmd[1] = first;
+			cmd[2] = last;
+			if (!_writeCmd(p_owner, cmd, 3)) return FALSE;
+		}
 
 		if (!_write(p_owner, CTRL_DATA, p_owner->__p_buffer + (uint16_t)page * p_owner->parent._width + first,
 				(size_t)(last - first) + 1)) return FALSE;

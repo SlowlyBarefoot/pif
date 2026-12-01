@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // PifSsd1306 against a panel model on a fake I2C port: the setup stream, the frame buffer behind the drawing
-// surface, and what an update sends.
+// surface, and what an update sends, for an SSD1306 and for an SH1106.
 #include "display/pif_ssd1306.h"
 
 #include <stdio.h>
 
 
 #define PANEL_WIDTH		128
+#define PANEL_RAM_WIDTH	132			// What an SH1106 holds; an SSD1306 uses the first PANEL_WIDTH of it
 #define PANEL_PAGES		8
 #define CMD_LOG_SIZE	128
 
@@ -37,13 +38,16 @@ static PifI2cPort s_port;
 static PifSsd1306 s_oled;
 
 // The panel as the controller keeps it.
-static uint8_t s_panel[PANEL_PAGES][PANEL_WIDTH];
+static uint8_t s_panel[PANEL_PAGES][PANEL_RAM_WIDTH];
 static uint8_t s_col_first, s_col_last, s_page_first, s_page_last;
 static uint8_t s_col, s_page;
 static BOOL s_display_on, s_inverse, s_entire_on;
 static uint8_t s_contrast, s_multiplex, s_com_pins, s_memory_mode, s_charge_pump, s_offset, s_start_line;
-static uint8_t s_seg_remap, s_com_scan;
+static uint8_t s_seg_remap, s_com_scan, s_dcdc, s_pump;
 static BOOL s_scroll_on;
+// An SH1106 has page addressing and no other, and its panel shows the frame memory from s_col_offset on.
+static BOOL s_sh1106;
+static uint8_t s_col_offset;
 
 // What the driver sent, and what the port does with it.
 static uint8_t s_cmd_log[CMD_LOG_SIZE];
@@ -84,6 +88,10 @@ static void _panelReset(void)
     s_start_line = 0;
     s_seg_remap = 0xA0;
     s_com_scan = 0xC0;
+    s_dcdc = SH1106_DCDC_OFF;
+    s_pump = 0;
+    s_sh1106 = FALSE;
+    s_col_offset = 0;
     s_pending_cmd = 0;
     s_pending_count = 0;
     s_cmd_log_count = 0;
@@ -111,6 +119,7 @@ static uint8_t _argCount(uint8_t cmd)
     case SSD1306_CMD_SET_PRECHARGE:
     case SSD1306_CMD_SET_COM_PINS:
     case SSD1306_CMD_SET_VCOMH_DESELECT:
+    case SSD1306_CMD_SET_DCDC:
         return 1;
 
     default:
@@ -157,6 +166,10 @@ static void _panelComplete(uint8_t cmd, const uint8_t *p_args)
         s_com_pins = p_args[0];
         break;
 
+    case SSD1306_CMD_SET_DCDC:
+        s_dcdc = p_args[0];
+        break;
+
     default:
         break;
     }
@@ -183,6 +196,23 @@ static void _panelCmd(uint8_t byte)
         return;
     }
 
+    // The commands that carry their argument in the low bits of the byte itself.
+    if (byte <= 0x0F) {								// low nibble of the column, page addressing
+        s_col = (uint8_t)((s_col & 0xF0) | byte);
+        return;
+    }
+    if (byte >= SSD1306_CMD_SET_HIGH_COL && byte <= 0x1F) {
+        s_col = (uint8_t)((s_col & 0x0F) | ((byte & 0x0F) << 4));
+        return;
+    }
+    if (byte >= SSD1306_CMD_SET_PUMP_VOLTAGE && byte <= 0x33) {
+        s_pump = byte & 0x03;
+        return;
+    }
+    if (byte >= SSD1306_CMD_SET_PAGE_START && byte <= 0xB7) {
+        s_page = byte & 0x07;
+        return;
+    }
     if (byte >= SSD1306_CMD_SET_START_LINE && byte <= 0x7F) {
         s_start_line = byte & 0x3F;
         return;
@@ -235,10 +265,15 @@ static void _panelCmd(uint8_t byte)
     }
 }
 
-// Horizontal addressing: along the page inside the column window, then on to the next page.
+// Horizontal addressing: along the page inside the column window, then on to the next page. An SH1106 has no
+// window: its pointer walks along the page and wraps at the end of the frame memory.
 static void _panelData(uint8_t byte)
 {
-    if (s_page < PANEL_PAGES && s_col < PANEL_WIDTH) s_panel[s_page][s_col] = byte;
+    if (s_page < PANEL_PAGES && s_col < PANEL_RAM_WIDTH) s_panel[s_page][s_col] = byte;
+    if (s_sh1106) {
+        s_col = (uint8_t)((s_col + 1) % PANEL_RAM_WIDTH);
+        return;
+    }
     if (s_col >= s_col_last) {
         s_col = s_col_first;
         s_page = (s_page >= s_page_last) ? s_page_first : s_page + 1;
@@ -292,7 +327,7 @@ static BOOL _panelMatches(void)
 
     for (y = 0; y < s_oled.parent._height; y++) {
         for (x = 0; x < s_oled.parent._width; x++) {
-            BOOL on = (s_panel[y >> 3][x] & (1 << (y & 7))) ? TRUE : FALSE;
+            BOOL on = (s_panel[y >> 3][x + s_col_offset] & (1 << (y & 7))) ? TRUE : FALSE;
             if (on != pifSsd1306_GetPixel(&s_oled, x, y)) return FALSE;
         }
     }
@@ -322,17 +357,26 @@ static int _pixelCount(void)
     return count;
 }
 
-// Sets up a panel of the size a GM009605 has and runs its startup sequence.
-static BOOL _begin(void)
+// Sets up a panel of the size a GM009605 and a 1.3 inch SH1106 module have, and runs its startup sequence.
+static BOOL _beginChip(PifSsd1306Chip chip)
 {
     _panelReset();
-    if (!pifSsd1306_Init(&s_oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_WIDTH,
+    if (chip == SSD1306_CHIP_SH1106) {
+        s_sh1106 = TRUE;
+        s_col_offset = (PANEL_RAM_WIDTH - SSD1306_WIDTH) / 2;
+    }
+    if (!pifSsd1306_Init(&s_oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, chip, SSD1306_WIDTH,
             SSD1306_HEIGHT)) return FALSE;
     if (!pifSsd1306_Begin(&s_oled)) {
         pifSsd1306_Clear(&s_oled);
         return FALSE;
     }
     return TRUE;
+}
+
+static BOOL _begin(void)
+{
+    return _beginChip(SSD1306_CHIP_SSD1306);
 }
 
 static void _end(void)
@@ -344,21 +388,27 @@ static void _testInitParams(void)
 {
     PifSsd1306 oled;
 
-    CHECK(!pifSsd1306_Init(NULL, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 128, 64));
+    CHECK(!pifSsd1306_Init(NULL, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 128, 64));
     CHECK_EQ(pif_error, E_INVALID_PARAM);
-    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, NULL, PIF_SSD1306_I2C_ADDR, NULL, 128, 64));
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, NULL, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 128, 64));
     CHECK_EQ(pif_error, E_INVALID_PARAM);
-    // A width past the panel of the controller and a height it does not drive.
-    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 129, 64));
-    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 0, 64));
-    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 128, 48));
-    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 128, 0));
+    // A width past the panel of the controller, a height it does not drive, and a controller there is no
+    // driver for.
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 129, 64));
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 0, 64));
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 128, 48));
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 128, 0));
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, (PifSsd1306Chip)2, 128, 64));
+    // An SH1106 holds more columns than an SSD1306 drives, so a width between the two is its alone.
+    CHECK(!pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SH1106,
+            SH1106_WIDTH + 1, 64));
 
     _panelReset();
-    CHECK(pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, 128, 32));
+    CHECK(pifSsd1306_Init(&oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306, 128, 32));
     CHECK_EQ(oled.parent._width, 128);
     CHECK_EQ(oled.parent._height, 32);
     CHECK_EQ(oled._pages, 4);
+    CHECK_EQ(oled._col_offset, 0);					// An SSD1306 shows its frame memory from its first column
     CHECK(pifSsd1306_Graphics(&oled) == &oled.parent);
     // Nothing has been sent to the panel yet: the bus may not even be up at this point.
     CHECK_EQ(s_cmd_transfers, 0);
@@ -410,12 +460,90 @@ static void _testBegin(void)
 static void _testBeginOf32Rows(void)
 {
     _panelReset();
-    CHECK(pifSsd1306_Init(&s_oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_WIDTH, 32));
+    CHECK(pifSsd1306_Init(&s_oled, PIF_ID_AUTO, &s_port, PIF_SSD1306_I2C_ADDR, NULL, SSD1306_CHIP_SSD1306,
+            SSD1306_WIDTH, 32));
     CHECK(pifSsd1306_Begin(&s_oled));
 
     CHECK_EQ(s_multiplex, 31);
     CHECK_EQ(s_com_pins, 0x02);					// 32 rows, so the sequential layout
     CHECK_EQ(s_data_bytes, SSD1306_WIDTH * 4);
+    _end();
+}
+
+// The SH1106 gets another setup stream: its own charge pump command, no addressing mode and no scrolling.
+static void _testBeginSh1106(void)
+{
+    CHECK(_beginChip(SSD1306_CHIP_SH1106));
+
+    CHECK_EQ(s_oled._col_offset, 2);				// 132 columns of frame memory behind a panel of 128
+    CHECK_EQ(s_dcdc, SH1106_DCDC_ON);
+    CHECK_EQ(s_pump, SH1106_PUMP_8_0V);
+    CHECK(!_cmdLogHas(SSD1306_CMD_SET_CHARGE_PUMP));
+    CHECK(!_cmdLogHas(SSD1306_CMD_SET_MEMORY_MODE));
+    CHECK(!_cmdLogHas(SSD1306_CMD_DEACTIVATE_SCROLL));
+    CHECK(!_cmdLogHas(SSD1306_CMD_SET_COL_ADDR));
+    CHECK(!_cmdLogHas(SSD1306_CMD_SET_PAGE_ADDR));
+    CHECK_EQ(s_multiplex, SSD1306_HEIGHT - 1);
+    CHECK_EQ(s_com_pins, 0x12);
+    CHECK_EQ(s_seg_remap, SSD1306_CMD_SET_SEG_REMAP_ON);
+    CHECK_EQ(s_com_scan, SSD1306_CMD_SET_COM_SCAN_DEC);
+    CHECK_EQ(s_contrast, 0x80);
+    CHECK(s_display_on);
+    CHECK(!s_inverse);
+    // The whole panel has been cleared, column by column of the middle of the frame memory.
+    CHECK_EQ(s_data_bytes, SSD1306_WIDTH * SSD1306_MAX_PAGES);
+    CHECK(_panelMatches());
+    CHECK_EQ(_pixelCount(), 0);
+
+    _end();
+}
+
+// On an SH1106 a page goes out in page addressing, with the column pointer set past the columns the panel does
+// not show.
+static void _testUpdateSh1106(void)
+{
+    PifGraphics *p_gfx;
+
+    CHECK(_beginChip(SSD1306_CHIP_SH1106));
+    p_gfx = pifSsd1306_Graphics(&s_oled);
+
+    s_data_transfers = 0;
+    s_data_bytes = 0;
+    s_cmd_transfers = 0;
+    pifGraphics_DrawPixel(p_gfx, 100, 20, SSD1306_COLOR_WHITE);
+    CHECK(pifSsd1306_Update(&s_oled));
+    CHECK_EQ(s_data_transfers, 1);
+    CHECK_EQ(s_data_bytes, 1);
+    CHECK_EQ(s_cmd_transfers, 1);					// page and column in one transfer, and no window to set
+    CHECK_EQ(s_page, 2);							// row 20 is in page 2
+    CHECK_EQ(s_panel[2][100 + 2], 1 << (20 & 7));	// column 100 of the panel is column 102 of the memory
+    CHECK(_panelMatches());
+
+    // A vertical line across two pages is one transfer per page, as on an SSD1306.
+    s_data_transfers = 0;
+    pifGraphics_DrawVerLine(p_gfx, 60, 30, 10, SSD1306_COLOR_WHITE);
+    CHECK(pifSsd1306_Update(&s_oled));
+    CHECK_EQ(s_data_transfers, 2);
+    CHECK(_panelMatches());
+
+    // A port that takes only short transfers gets a page in pieces: the pointer of the panel walks on by
+    // itself, so only the first piece carries the column.
+    s_oled._p_device->max_transfer_size = 7;
+    pifGraphics_DrawClear(p_gfx, SSD1306_COLOR_WHITE);
+    s_data_bytes = 0;
+    s_cmd_transfers = 0;
+    CHECK(pifSsd1306_Update(&s_oled));
+    CHECK_EQ(s_data_bytes, SSD1306_WIDTH * SSD1306_MAX_PAGES);
+    CHECK_EQ(s_cmd_transfers, SSD1306_MAX_PAGES);
+    CHECK(_panelMatches());
+    CHECK_EQ(_pixelCount(), SSD1306_WIDTH * SSD1306_HEIGHT);
+    s_oled._p_device->max_transfer_size = 0;
+
+    // The columns the panel does not show are left alone, whatever is drawn.
+    CHECK_EQ(s_panel[0][0], 0);
+    CHECK_EQ(s_panel[0][1], 0);
+    CHECK_EQ(s_panel[0][PANEL_RAM_WIDTH - 1], 0);
+
     _end();
 }
 
@@ -645,6 +773,8 @@ static const struct
     { _testInitParams, "init parameters" },
     { _testBegin, "begin" },
     { _testBeginOf32Rows, "begin of a panel of 32 rows" },
+    { _testBeginSh1106, "begin of an SH1106" },
+    { _testUpdateSh1106, "update of an SH1106" },
     { _testUpdateSendsOnlyWhatChanged, "update sends only what changed" },
     { _testUpdateInPieces, "update in pieces" },
     { _testFailedUpdateIsSentAgain, "failed update is sent again" },
