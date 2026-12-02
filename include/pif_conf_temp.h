@@ -245,6 +245,7 @@
 // -------- pifKeypad ----------------------------
 
 //#define PIF_KEYPAD_DEFAULT_HOLD_TIME		100
+//#define PIF_KEYPAD_DEFAULT_RELEASE_TIME	20
 //#define PIF_KEYPAD_DEFAULT_LONG_TIME		1000
 //#define PIF_KEYPAD_DEFAULT_DOUBLE_TIME	300
 //#define PIF_KEYPAD_DEFAULT_REPEAT_DELAY	500

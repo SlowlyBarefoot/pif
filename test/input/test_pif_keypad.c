@@ -98,7 +98,7 @@ static void _testNoRepeat(void)
     CHECK(s_keypad._repeat_delay1ms == PIF_KEYPAD_DEFAULT_REPEAT_DELAY);
     CHECK(s_keypad._repeat_period1ms == PIF_KEYPAD_DEFAULT_REPEAT_PERIOD);
     CHECK(!strcmp(_press(1200), "P L"));
-    CHECK(!strcmp(_press(200), "P R220"));
+    CHECK(!strcmp(_press(200), "P R200"));
 }
 
 // From the delay on, every period, counting from 1, and next to the long press.
@@ -106,10 +106,10 @@ static void _testRepeat(void)
 {
     _setUp();
     s_keypad.evt_repeated = _evtRepeated;
-    CHECK(!strcmp(_press(200), "P R220"));
-    CHECK(!strcmp(_press(480), "P R500"));       // released before the delay
+    CHECK(!strcmp(_press(200), "P R200"));
+    CHECK(!strcmp(_press(480), "P R480"));       // released before the delay
     CHECK(!strcmp(_press(1200), "P r1@500 r2@600 r3@700 r4@800 r5@900 L r6@1000 r7@1100"));
-    CHECK(!strcmp(_press(620), "P r1@500 r2@600 R640"));     // the count starts again with a press
+    CHECK(!strcmp(_press(620), "P r1@500 r2@600 R620"));     // the count starts again with a press
 }
 
 // A period shorter than the scan gives one repeat a scan, without a burst.
@@ -118,7 +118,7 @@ static void _testShortPeriod(void)
     _setUp();
     s_keypad.evt_repeated = _evtRepeated;
     CHECK(pifKeypad_SetRepeatTime(&s_keypad, 300, 10));
-    CHECK(!strcmp(_press(400), "P r1@300 r2@320 r3@340 r4@360 r5@380 R420"));
+    CHECK(!strcmp(_press(400), "P r1@300 r2@320 r3@340 r4@360 r5@380 R400"));
 }
 
 // With evt_double_pressed a held key repeats as well, and a double press does not.
@@ -127,7 +127,46 @@ static void _testDoublePress(void)
     _setUp();
     s_keypad.evt_repeated = _evtRepeated;
     s_keypad.evt_double_pressed = _evtDoublePressed;
-    CHECK(!strcmp(_press(800), "P r1@500 r2@600 r3@700 R820"));
+    CHECK(!strcmp(_press(800), "P r1@500 r2@600 r3@700 R800"));
+}
+
+// Holds the key 400 ms, samples one OFF, holds it 400 ms more and releases it, and gives the events.
+static const char* _glitch(uint16_t release_time1ms)
+{
+    uint32_t t;
+
+    _setUp();
+    pifKeypad_SetReleaseTime(&s_keypad, release_time1ms);
+    s_len = 0;
+    s_log[0] = 0;
+    pif_cumulative_timer1ms = 0;
+
+    for (t = 0; t < 400; t += SCAN_MS) {
+        _checkKeyState(&s_keypad, 0, ON);
+        pif_cumulative_timer1ms += SCAN_MS;
+    }
+    _checkKeyState(&s_keypad, 0, OFF);
+    pif_cumulative_timer1ms += SCAN_MS;
+    for (t = 0; t < 400; t += SCAN_MS) {
+        _checkKeyState(&s_keypad, 0, ON);
+        pif_cumulative_timer1ms += SCAN_MS;
+    }
+    for (t = 0; t < 400; t += SCAN_MS) {
+        _checkKeyState(&s_keypad, 0, OFF);
+        pif_cumulative_timer1ms += SCAN_MS;
+    }
+    return s_log;
+}
+
+// One sampled OFF while a key is held is a glitch, not a release.
+static void _testReleaseGlitch(void)
+{
+    _setUp();
+    CHECK(s_keypad._release_time1ms == PIF_KEYPAD_DEFAULT_RELEASE_TIME);
+    // The hold runs across the glitch: one press, one release, timed from the first press.
+    CHECK(!strcmp(_glitch(PIF_KEYPAD_DEFAULT_RELEASE_TIME), "P R820"));
+    // At 0 the glitch ends the hold, and the application sees a release and a second press.
+    CHECK(!strcmp(_glitch(0), "P R400 P R380"));
 }
 
 // The delay is not less than the double press time, so a key that repeats has had its evt_pressed.
@@ -158,6 +197,7 @@ int main(void)
         { "repeat", _testRepeat },
         { "short period", _testShortPeriod },
         { "double press", _testDoublePress },
+        { "release glitch", _testReleaseGlitch },
         { "set repeat time", _testSetRepeatTime },
     };
     unsigned i, failed = 0;

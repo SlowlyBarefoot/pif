@@ -11,12 +11,21 @@
  * menu takes evt_pressed as the first step and evt_repeated as those after it, and ignores evt_long_pressed
  * for the keys it repeats. A repeat is raised once a scan at most: a period shorter than the scan period is
  * that of the scan.
+ *
+ * A press shorter than the hold time raises no event, so bounce at the press edge is already dropped. The
+ * release edge is guarded the same way by _release_time1ms: at 0 one sampled OFF ends the hold and raises
+ * its events, which looks like a release followed by a new press, while a value past the gap between the two
+ * clicks of a double press swallows the second click instead. pifKeypad_SetReleaseTime() changes it.
+ * Both guards restart on a glitch, so a line noisy enough to glitch again within the guard never settles. A
+ * filter of pifKeypad_AttachFilter() integrates instead, and only delays the change; it is what a long line
+ * held up by a weak pull-up needs.
  */
 #ifndef PIF_KEYPAD_H
 #define PIF_KEYPAD_H
 
 
 #include "core/pif_task_manager.h"
+#include "filter/pif_noise_filter.h"
 #if defined(PIF_COLLECT_SIGNAL) && defined(PIF_COLLECT_SIGNAL_KEYPAD)
 	#define COLLECT_SIGNAL_KEYPAD	///< Defined when PIF_COLLECT_SIGNAL is on and PIF_COLLECT_SIGNAL_KEYPAD is too
 	#include "monitor/pif_collect_signal.h"
@@ -25,6 +34,13 @@
 
 #ifndef PIF_KEYPAD_DEFAULT_HOLD_TIME
 #define PIF_KEYPAD_DEFAULT_HOLD_TIME		100	///< Default time in ms a press has to last to count
+#endif
+
+#ifndef PIF_KEYPAD_DEFAULT_RELEASE_TIME
+// One scan more of OFF, which drops the lone sampled glitch that would otherwise read as a release and a
+// new press. It cannot go much higher: a press within this time counts as a glitch and rejoins the hold,
+// so the value eats the gap between the two clicks of a double press one for one.
+#define PIF_KEYPAD_DEFAULT_RELEASE_TIME		20	///< Default time in ms a release has to last to count. 0 takes it at once.
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_LONG_TIME
@@ -54,6 +70,7 @@ typedef enum EnPifKeyState
 	KS_IDLE,	///< Not pressed
 	KS_PRESSED,	///< Pressed, not yet for the hold time
 	KS_HOLD,	///< Held past the hold time
+	KS_RELEASING,	///< Let go, not yet for the release time
 	KS_RELEASED	///< Just released
 } PifKeyState;
 
@@ -126,6 +143,7 @@ typedef struct StPifKey
 	BOOL double_pressed;	///< The press is the second of a double press
 	BOOL long_pressed;	///< evt_long_pressed was raised for this press
 	uint32_t pressed_time;	///< Time of the press, from pif_cumulative_timer1ms
+	uint32_t released_time;	///< Time the key was let go, which ends the press however long the release takes to settle
 	uint32_t first_time;	///< Time of the first press of a possible double press
 	uint16_t repeat_count;	///< Repeats raised for this press
 #ifdef COLLECT_SIGNAL_KEYPAD
@@ -153,6 +171,7 @@ typedef struct StPifKeypad
 	// Read-only Member Variable
 	PifId _id;										///< Instance ID
 	uint16_t _hold_time1ms;							///< Default: PIF_KEYPAD_DEFAULT_HOLD_TIME
+	uint16_t _release_time1ms;						///< Default: PIF_KEYPAD_DEFAULT_RELEASE_TIME
 	uint16_t _long_time1ms;							///< Default: PIF_KEYPAD_DEFAULT_LONG_TIME
 	uint16_t _double_time1ms;						///< Default: PIF_KEYPAD_DEFAULT_DOUBLE_TIME
 	uint16_t _repeat_delay1ms;						///< Default: PIF_KEYPAD_DEFAULT_REPEAT_DELAY
@@ -166,6 +185,7 @@ typedef struct StPifKeypad
 	uint8_t __num_key;
 	uint16_t* __p_state;
 	PifKey* __p_key;
+	PifNoiseFilter **__pp_filter;	///< One filter per key, or NULL. The caller owns the array.
     uint16_t __control_period_1ms;					///< PIF_KEYPAD_CONTROL_PERIOD
 
 	// Private Action Function
@@ -217,12 +237,43 @@ BOOL pifKeypad_SetControlPeriod(PifKeypad* p_owner, uint16_t period1ms);
 BOOL pifKeypad_SetKeymap(PifKeypad* p_owner, uint8_t num, const char* p_user_keymap);
 
 /**
+ * @brief Attaches the filters that the sampled state of each key goes through before the state machine.
+ *
+ * The press edge is already guarded by _hold_time1ms, which drops a press that does not last. A filter guards
+ * the other edge: without one, a single sampled OFF ends a hold and raises its events. A PifNfBitIntegrator of
+ * a low on_count and a higher off_count takes a press as fast as before and absorbs a glitch while it is held.
+ *
+ * Call it after pifKeypad_SetKeymap(), which detaches the filters because they are indexed by key.
+ * @param p_owner Pointer to the keypad instance.
+ * @param pp_filter Array of as many pointers as there are keys, each a filter that takes and gives SWITCH
+ *        (NFV_SWITCH) or NULL for a key that needs none; NULL for the array itself detaches them. The array
+ *        and the filters must stay valid while they are attached.
+ * @return TRUE on success, FALSE with E_INVALID_STATE before pifKeypad_SetKeymap(), or with E_INVALID_PARAM
+ *         when a filter takes another type.
+ */
+BOOL pifKeypad_AttachFilter(PifKeypad *p_owner, PifNoiseFilter **pp_filter);
+
+/**
  * @brief Sets the threshold for entering hold state.
  * @param p_owner Pointer to the keypad instance.
  * @param hold_time1ms Hold threshold in milliseconds.
  * @return `TRUE` if the value is valid, otherwise `FALSE`.
  */
 BOOL pifKeypad_SetHoldTime(PifKeypad* p_owner, uint16_t hold_time1ms);
+
+/**
+ * @brief Sets how long a release has to last before it ends the press.
+ *
+ * It guards the release edge as _hold_time1ms guards the press edge. While a key is held, a sampled OFF that
+ * is followed by ON again within this time is a glitch: the key stays held, and pressed_time, repeat_count and
+ * the long press go on from where they were. The time a key was held, as evt_released reports it, ends at the
+ * first sampled OFF, so it does not grow with this value.
+ * @param p_owner Pointer to the keypad instance.
+ * @param release_time1ms Time in ms a release has to last. 0 takes a release at the first sampled OFF. Keep
+ *        it well under _double_time1ms: a second click that lands within this time rejoins the first press.
+ * @return TRUE.
+ */
+BOOL pifKeypad_SetReleaseTime(PifKeypad *p_owner, uint16_t release_time1ms);
 
 /**
  * @brief Sets the threshold used for long-release detection.

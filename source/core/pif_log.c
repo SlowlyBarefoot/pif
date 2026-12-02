@@ -285,9 +285,10 @@ static const struct {
 		{ NULL, NULL }
 };
 
-// How many decimal numbers it read, the ones after the first behind sep. strtoul() rather than sscanf(): scanf
-// would link the input formatting of the C library, and its heap with it, into every firmware that has this
-// command -- 3.2 KB of flash and the malloc of newlib-nano on a Cortex-M4.
+// How many decimal numbers it read, the ones after the first behind sep, or 0 when the text is not exactly that
+// many numbers: a leftover tail makes it 0 rather than the count it had reached. strtoul() rather than sscanf():
+// scanf would link the input formatting of the C library, and its heap with it, into every firmware that has
+// this command -- 3.2 KB of flash and the malloc of newlib-nano on a Cortex-M4.
 static int _numbers(const char *p_text, char sep, unsigned long *p_out, int most)
 {
 	char *p_end;
@@ -300,6 +301,10 @@ static int _numbers(const char *p_text, char sep, unsigned long *p_out, int most
 		if (*p_end != sep) break;
 		p_text = p_end + 1;
 	}
+	// What is left over is a typo, not a value. Without this both "2026/12/02x" and
+	// "2026/12/02/99" would pass as the date they begin with, and a mistyped command
+	// would silently set a date the user did not mean.
+	if (!n || *p_end) return 0;
 	return n;
 }
 
