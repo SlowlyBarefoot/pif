@@ -243,7 +243,7 @@ Representative domains:
 - `core`, `control`, `monitor`, `codec`, `communication`, `protocol`, `sensor`, `input`, `storage`, `rtc`
 - `display`, `sound`, `gps`, `filter`, `interpreter`
 - `rc`, `actuator`
-- `actuator/motor` (`pif_dshot`), `display/osd` (`pif_max7456`)
+- `actuator/motor` (`pif_dshot`), `display/osd` (`pif_max7456`), `sensor/rfid` (`pif_rc522`)
 
 ## Coding Conventions Used in PIF
 
@@ -261,6 +261,10 @@ Working example:
 ## Upstream References and Credits
 
 Some modules were influenced by these projects.
+
+### Input
+
+- vs1838b: the NEC infrared frame, written from the published frame timing and not from other code
 
 ### Interpreter
 
@@ -280,6 +284,7 @@ Some modules were influenced by these projects.
 
 - bmp280: https://github.com/MartinL1/BMP280_DEV
 - bmp280 reference: https://github.com/multiwii/baseflight
+- rc522: NXP MFRC522 data sheet and the ISO/IEC 14443-3 Type A anticollision loop (written from the specifications)
 
 ### Sound
 

@@ -20,7 +20,10 @@ static void _releaseKey(PifKeypad* p_owner, int idx)
 		}
 		// Nothing to wait for, and waiting would let a second click overwrite this one.
 		if (p_owner->evt_pressed)  {
-			(*p_owner->evt_pressed)(p_owner->__p_user_keymap[idx]);
+			(*p_owner->evt_pressed)(p_owner, p_owner->__p_user_keymap[idx]);
+		}
+		if (p_owner->__p_key_hook && p_owner->__p_key_hook->evt_pressed) {
+			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_issuer, p_owner->__p_user_keymap[idx]);
 		}
 	}
 	p_key->state = KS_RELEASED;
@@ -45,10 +48,10 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 			time = pif_cumulative_timer1ms - p_key->first_time;
 			if (time >= p_owner->_double_time1ms) {
 				if (p_owner->evt_pressed)  {
-					(*p_owner->evt_pressed)(p_owner->__p_user_keymap[idx]);
+					(*p_owner->evt_pressed)(p_owner, p_owner->__p_user_keymap[idx]);
 				}
 				if (p_owner->evt_released)  {
-					(*p_owner->evt_released)(p_owner->__p_user_keymap[idx], time);
+					(*p_owner->evt_released)(p_owner, p_owner->__p_user_keymap[idx], time);
 				}
 				p_key->short_clicked = FALSE;
 			}
@@ -75,7 +78,7 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 				p_key->double_pressed = FALSE;
 				if (p_owner->evt_double_pressed) {
 					if (p_key->short_clicked && p_key->pressed_time - p_key->first_time < p_owner->_double_time1ms) {
-						(*p_owner->evt_double_pressed)(p_owner->__p_user_keymap[idx]);
+						(*p_owner->evt_double_pressed)(p_owner, p_owner->__p_user_keymap[idx]);
 						p_key->double_pressed = TRUE;
 						p_key->short_clicked = FALSE;
 					}
@@ -94,7 +97,7 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 			if (time >= p_owner->_long_time1ms) {
 				if (!p_key->long_pressed) {
 					if (p_owner->evt_long_pressed)  {
-						(*p_owner->evt_long_pressed)(p_owner->__p_user_keymap[idx], time);
+						(*p_owner->evt_long_pressed)(p_owner, p_owner->__p_user_keymap[idx], time);
 					}
 					p_key->long_pressed = TRUE;
 				}
@@ -102,16 +105,21 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 			else if (time >= p_owner->_double_time1ms) {
 				if (!p_key->pressed) {
 					if (p_owner->evt_pressed)  {
-						(*p_owner->evt_pressed)(p_owner->__p_user_keymap[idx]);
+						(*p_owner->evt_pressed)(p_owner, p_owner->__p_user_keymap[idx]);
 					}
 					p_key->pressed = TRUE;
 				}
 			}
 			// One repeat a scan at most: a key held through a late scan goes on from there, without a burst.
-			if (p_owner->evt_repeated && button == ON && p_key->repeat_count < 0xFFFF &&
+			if (button == ON && p_key->repeat_count < 0xFFFF &&
 					time >= p_owner->_repeat_delay1ms + (uint32_t)p_owner->_repeat_period1ms * p_key->repeat_count) {
 				p_key->repeat_count++;
-				(*p_owner->evt_repeated)(p_owner->__p_user_keymap[idx], p_key->repeat_count);
+				if (p_owner->evt_repeated) {
+					(*p_owner->evt_repeated)(p_owner, p_owner->__p_user_keymap[idx], p_key->repeat_count);
+				}
+				if (p_owner->__p_key_hook && p_owner->__p_key_hook->evt_repeated) {
+					(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_issuer, p_owner->__p_user_keymap[idx], p_key->repeat_count);
+				}
 			}
 		}
 		if (button == OFF) {
@@ -141,7 +149,7 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 	case KS_RELEASED:
 		if (!p_key->long_pressed && p_owner->evt_released)  {
 			time = p_key->released_time - p_key->pressed_time;
-			(*p_owner->evt_released)(p_owner->__p_user_keymap[idx], time);
+			(*p_owner->evt_released)(p_owner, p_owner->__p_user_keymap[idx], time);
 		}
 		p_key->state = KS_IDLE;
 		break;
@@ -165,7 +173,7 @@ static uint32_t _doTask(PifTask* p_task)
 
 	if (!p_owner->__p_key || !p_owner->__act_acquire) return 0;
 
-	(*p_owner->__act_acquire)(p_owner->__p_state);
+	(*p_owner->__act_acquire)(p_owner, p_owner->__p_state);
 
 	for (idx = 0, b = 0; b < p_owner->__num_block; b++) {
 		for (c = 0; c < p_owner->__num_cell; c++, idx++) {
@@ -309,6 +317,17 @@ BOOL pifKeypad_AttachFilter(PifKeypad *p_owner, PifNoiseFilter **pp_filter)
 		}
 	}
 	p_owner->__pp_filter = pp_filter;
+	return TRUE;
+}
+
+BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer)
+{
+	if (!p_owner) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	p_owner->__p_key_hook = p_key_hook;
+	p_owner->__p_issuer = p_issuer;
 	return TRUE;
 }
 

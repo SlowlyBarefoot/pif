@@ -33,12 +33,15 @@ else
   RUN   = $1
 endif
 
-NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
+NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
            test_pif_dot_matrix test_pif_fnd test_pif_led test_pif_graphics test_pif_graphics_nofont test_pif_ssd1306 test_pif_tft_lcd test_pif_max7456 test_pif_modbus test_pif_modbus_nolog test_pif_rc_serial \
            test_pif_nor_flash test_pif_nor_flash_ext test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
            test_pif_printf test_pif_printf_nofloat test_pif_ring_buffer_nolock test_pif_modbus_slave_min \
            test_pif_task_manager_nort test_pif_crc test_pif_pid_control_cs test_pif_motion_profile \
-           test_pif_crc_table test_pif_keypad test_pif_joystick test_pif_log test_pif_log_cmd test_pif_encoding \
+           test_pif_crc_table test_pif_keypad test_pif_joystick test_pif_joystick_min test_pif_vs1838b test_pif_vs1838b_min test_pif_menu_key test_pif_menu_control test_pif_menu_control_min test_pif_menu_control_list \
+           test_pif_menu_control_edit test_pif_menu_text test_pif_log \
+           test_pif_log_cmd \
+           test_pif_encoding \
            test_pif_rtc test_pif_rtt test_pif_usb_cdc test_pif_usb_cdc_tinyusb \
            test_pif_msp test_pif_msp_v2 test_pif_msp_v2_table
 
@@ -101,6 +104,13 @@ GY86_SRC := sensor/test_pif_gy86.c \
             $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c \
                 pif_timer.c pif_timer_manager.c)
 GY86_DEP := $(ROOT)/include/sensor/imu/pif_gy86.h sensor/hmc5883_emu.h sensor/ms5611_emu.h
+# An MFRC522 with up to two Type A cards in its field, behind a fake SPI port.
+RC522_SRC := sensor/test_pif_rc522.c \
+             $(addprefix $(ROOT)/source/sensor/rfid/, pif_rc522.c pif_rc522_spi.c) \
+             $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_spi.c) \
+             $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ptr_array.c pif_task.c \
+                 pif_task_manager.c)
+RC522_DEP := $(addprefix $(ROOT)/include/sensor/rfid/, pif_rc522.h pif_rc522_spi.h) sensor/rc522_emu.h
 
 NOISE_FILTER_SRC := filter/test_pif_noise_filter.c \
                     $(addprefix $(ROOT)/source/filter/, pif_noise_filter.c pif_noise_filter_bit.c pif_noise_filter_int16.c \
@@ -243,6 +253,26 @@ JOYSTICK_SRC := input/test_pif_joystick.c $(ROOT)/source/input/pif_joystick.c $(
                     pif_noise_filter_int16.c) \
                 $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
 JOYSTICK_DEP := $(ROOT)/include/input/pif_joystick.h
+# The NEC decoder of an infrared receiver, driven by the real main loop: the test gives the edges of the pin
+# and the task raises the events.
+VS1838B_SRC := input/test_pif_vs1838b.c $(ROOT)/source/input/pif_vs1838b.c \
+               $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+VS1838B_DEP := $(ROOT)/include/input/pif_vs1838b.h $(ROOT)/include/input/pif_key_hook.h
+# The six keys of a menu, from whatever raises characters. The module holds no state beyond its keymap and
+# starts no task; the core is linked because pif.c itself reaches the task manager, not because this does.
+MENU_KEY_SRC := ui/test_pif_menu_key.c $(ROOT)/source/ui/pif_menu_key.c \
+                $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+MENU_KEY_DEP := $(ROOT)/include/ui/pif_menu_key.h $(ROOT)/include/input/pif_key_hook.h
+# The menu over them: a table of items, each holding the index of its parent. pif_menu_key.c is NOT linked:
+# pifMenuControl takes that module's key enum and calls nothing of it, and the test holds that to be so.
+MENU_CTRL_SRC := ui/test_pif_menu_control.c $(ROOT)/source/ui/pif_menu_control.c \
+                 $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+MENU_CTRL_DEP := $(ROOT)/include/ui/pif_menu_control.h $(ROOT)/include/ui/pif_menu_key.h
+# The screen of a menu as text, which whatever shows it reads. It knows nothing of pifMenuControl, so
+# pif_menu_control.c is not linked: only the core, for pif_PrintFormat() and the instance IDs.
+MENU_TEXT_SRC := ui/test_pif_menu_text.c $(ROOT)/source/ui/pif_menu_text.c \
+                 $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+MENU_TEXT_DEP := $(ROOT)/include/ui/pif_menu_text.h
 # pif_rtt and the TinyUSB binding of pif_usb_cdc on stand-ins of SEGGER_RTT.h and tusb.h in communication/fake,
 # which the tests implement.
 UART_PORT_SRC := $(ROOT)/source/communication/pif_uart.c $(ROOT)/source/communication/pif_transport.c                  $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ring_buffer.c pif_task.c pif_task_manager.c)
@@ -288,7 +318,8 @@ run-test_pif_sensor_modulated: run-test_pif_sensor
 run-test_pif_ms5611: run-test_pif_sensor_modulated
 run-test_pif_hmc5883: run-test_pif_ms5611
 run-test_pif_gy86: run-test_pif_hmc5883
-run-test_pif_noise_filter: run-test_pif_gy86
+run-test_pif_rc522: run-test_pif_gy86
+run-test_pif_noise_filter: run-test_pif_rc522
 
 run-test_pif_task_manager: run-test_pif_noise_filter
 run-test_pif_solenoid: run-test_pif_task_manager
@@ -323,7 +354,16 @@ run-test_pif_motion_profile: run-test_pif_pid_control_cs
 run-test_pif_crc_table: run-test_pif_motion_profile
 run-test_pif_keypad: run-test_pif_crc_table
 run-test_pif_joystick: run-test_pif_keypad
-run-test_pif_log: run-test_pif_joystick
+run-test_pif_joystick_min: run-test_pif_joystick
+run-test_pif_vs1838b: run-test_pif_joystick_min
+run-test_pif_vs1838b_min: run-test_pif_vs1838b
+run-test_pif_menu_key: run-test_pif_vs1838b_min
+run-test_pif_menu_control: run-test_pif_menu_key
+run-test_pif_menu_control_min: run-test_pif_menu_control
+run-test_pif_menu_control_list: run-test_pif_menu_control_min
+run-test_pif_menu_control_edit: run-test_pif_menu_control_list
+run-test_pif_menu_text: run-test_pif_menu_control_edit
+run-test_pif_log: run-test_pif_menu_text
 run-test_pif_log_cmd: run-test_pif_log
 run-test_pif_encoding: run-test_pif_log_cmd
 run-test_pif_rtc: run-test_pif_encoding
@@ -430,6 +470,9 @@ $(BUILD)/test_pif_gy86$(EXE): $(GY86_SRC) $(GY86_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_MPU60X0_RESET_DELAY_MS=0 -DPIF_GY86_BYPASS_DELAY_MS=0 \
 		-DPIF_MS5611_RESET_DELAY_MS=0 $(INC) $(GY86_SRC) -o $@
 
+
+$(BUILD)/test_pif_rc522$(EXE): $(RC522_SRC) $(RC522_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(RC522_SRC) -o $@
 
 $(BUILD)/test_pif_noise_filter$(EXE): $(NOISE_FILTER_SRC) $(NOISE_FILTER_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(NOISE_FILTER_SRC) -o $@
@@ -581,7 +624,41 @@ $(BUILD)/test_pif_keypad$(EXE): $(KEYPAD_SRC) $(KEYPAD_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(KEYPAD_SRC) -o $@
 
 $(BUILD)/test_pif_joystick$(EXE): $(JOYSTICK_SRC) $(JOYSTICK_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_JOYSTICK_KEY_HOOK $(INC) $(JOYSTICK_SRC) -o $@
+
+# The same source without the key hook, which is what a product that reads the stick as an axis builds.
+$(BUILD)/test_pif_joystick_min$(EXE): $(JOYSTICK_SRC) $(JOYSTICK_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(JOYSTICK_SRC) -o $@
+
+$(BUILD)/test_pif_vs1838b$(EXE): $(VS1838B_SRC) $(VS1838B_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_VS1838B_RAW -DPIF_USE_VS1838B_KEY_HOOK $(INC) $(VS1838B_SRC) -o $@
+
+# The same source with neither option, which is what a product that only reads the frames builds.
+$(BUILD)/test_pif_vs1838b_min$(EXE): $(VS1838B_SRC) $(VS1838B_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(VS1838B_SRC) -o $@
+
+$(BUILD)/test_pif_menu_key$(EXE): $(MENU_KEY_SRC) $(MENU_KEY_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(MENU_KEY_SRC) -o $@
+
+$(BUILD)/test_pif_menu_control$(EXE): $(MENU_CTRL_SRC) $(MENU_CTRL_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_MENU_MEMORY -DPIF_USE_MENU_LIST -DPIF_USE_MENU_EDIT \
+		$(INC) $(MENU_CTRL_SRC) -o $@
+
+# The same source over the profiles that matter: none of the options, which is what a product builds unless
+# it asks; the list alone, which is the shape of a panel of several rows; and the editor alone, which is the
+# shape of a two-row display. Every test says which options it needs, so each build runs what it can. All
+# eight combinations would say little more than these four, and cost twice over.
+$(BUILD)/test_pif_menu_control_min$(EXE): $(MENU_CTRL_SRC) $(MENU_CTRL_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(MENU_CTRL_SRC) -o $@
+
+$(BUILD)/test_pif_menu_control_list$(EXE): $(MENU_CTRL_SRC) $(MENU_CTRL_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_MENU_LIST $(INC) $(MENU_CTRL_SRC) -o $@
+
+$(BUILD)/test_pif_menu_control_edit$(EXE): $(MENU_CTRL_SRC) $(MENU_CTRL_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_MENU_EDIT $(INC) $(MENU_CTRL_SRC) -o $@
+
+$(BUILD)/test_pif_menu_text$(EXE): $(MENU_TEXT_SRC) $(MENU_TEXT_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(MENU_TEXT_SRC) -o $@
 
 $(BUILD)/test_pif_rtc$(EXE): $(RTC_SRC) $(RTC_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(RTC_SRC) -o $@

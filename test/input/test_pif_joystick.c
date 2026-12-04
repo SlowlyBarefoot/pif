@@ -22,6 +22,11 @@ static PifJoystick s_joystick;
 static int16_t s_raw_x, s_raw_y;
 static int s_move_count, s_direction_count;
 static uint8_t s_direction;
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+static PifKeyHook s_hook;           // what a reader of keys would own
+static char s_log[256];             // the characters in order: <ch><repeat>
+static int s_len;
+#endif
 
 
 static void _actRead(PifJoystick *p_owner, int16_t *p_x, int16_t *p_y)
@@ -52,6 +57,44 @@ static void _setUp(void)
     s_move_count = s_direction_count = 0;
     s_direction = JD_NONE;
 }
+
+// ---- the stick as a source of keys ----
+
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+static void _log(const char* p_text)
+{
+    s_len += sprintf(s_log + s_len, "%s%s", s_len ? " " : "", p_text);
+}
+
+static void _evtKeyPressed(PifIssuerP p_issuer, char ch)
+{
+    char text[24];
+
+    sprintf(text, "%c%u", ch, 0);
+    _log(text);
+}
+
+static void _evtKeyRepeated(PifIssuerP p_issuer, char ch, uint16_t count)
+{
+    char text[24];
+
+    sprintf(text, "%c%u", ch, count);
+    _log(text);
+}
+
+// Attaches the hook to a stick that is already set up, and starts the log afresh.
+static void _hookUp(const char* p_keymap)
+{
+    s_hook.evt_pressed = _evtKeyPressed;
+    s_hook.evt_repeated = _evtKeyRepeated;
+    pifJoystick_AttachKeyHook(&s_joystick, &s_hook, &s_joystick, p_keymap);
+    pif_cumulative_timer1ms = 0;
+    s_len = 0;
+    s_log[0] = 0;
+}
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
 
 static void _read(int16_t x, int16_t y)
 {
@@ -179,6 +222,134 @@ static void test_digital_with_median(void)
     CHECK(s_direction_count == 1);
 }
 
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+// A way of the stick becomes the character the keymap gives it, and letting go raises nothing.
+static void test_key_hook_direction(void)
+{
+    _setUp();
+    _hookUp("^v<>o.");
+
+    _read(500, 1023);                       // up
+    CHECK(!strcmp(s_log, "^0"));
+    _read(500, 500);                        // back to the middle
+    CHECK(!strcmp(s_log, "^0"));            // nothing is raised when it is let go
+
+    _read(1023, 500);                       // right
+    CHECK(!strcmp(s_log, "^0 >0"));
+    _read(0, 500);                          // straight across to left
+    CHECK(!strcmp(s_log, "^0 >0 <0"));
+}
+
+// The bit that was not set before is the way the user meant, whatever else the stick still holds.
+static void test_key_hook_diagonal(void)
+{
+    _setUp();
+    _hookUp("^v<>o.");
+
+    _read(500, 1023);                       // up
+    CHECK(!strcmp(s_log, "^0"));
+    _read(1023, 1023);                      // up and right: right is the new one
+    CHECK(!strcmp(s_log, "^0 >0"));
+
+    // Dropping back to up alone sets no new bit, so nothing more is raised.
+    _read(500, 1023);
+    CHECK(!strcmp(s_log, "^0 >0"));
+}
+
+// A stick has no repeat of its own, so the module makes one on the passes of its own task.
+static void test_key_hook_repeat(void)
+{
+    uint32_t t;
+
+    _setUp();
+    _hookUp("^v<>o.");
+    CHECK(pifJoystick_SetRepeatTime(&s_joystick, 500, 150));
+
+    _read(500, 1023);                       // up, held from here
+    CHECK(!strcmp(s_log, "^0"));
+
+    // A pass every 20 ms, as the task of pifJoystick_Start() would make them.
+    for (t = 0; t < 800; t += 20) {
+        pif_cumulative_timer1ms += 20;
+        _read(500, 1023);
+    }
+    CHECK(!strcmp(s_log, "^0 ^1 ^2 ^3"));   // at 500, 660 and 800
+
+    // Let go, and the repeats stop.
+    _read(500, 500);
+    for (t = 0; t < 400; t += 20) {
+        pif_cumulative_timer1ms += 20;
+        _read(500, 500);
+    }
+    CHECK(!strcmp(s_log, "^0 ^1 ^2 ^3"));
+
+    // A period of 0 is a stick that never repeats.
+    _setUp();
+    _hookUp("^v<>o.");
+    CHECK(pifJoystick_SetRepeatTime(&s_joystick, 0, 0));
+    _read(500, 1023);
+    for (t = 0; t < 800; t += 20) {
+        pif_cumulative_timer1ms += 20;
+        _read(500, 1023);
+    }
+    CHECK(!strcmp(s_log, "^0"));
+
+    CHECK(!pifJoystick_SetRepeatTime(&s_joystick, 500, 0));
+    CHECK(pif_error == E_INVALID_PARAM);
+}
+
+// A space is a way the product uses for something else -- a modifier for the button beside the stick --
+// and a keymap shorter than four leaves the rest out.
+static void test_key_hook_gap(void)
+{
+    uint32_t t;
+
+    _setUp();
+    _hookUp("^v  o.");
+    CHECK(pifJoystick_SetRepeatTime(&s_joystick, 500, 150));
+
+    _read(0, 500);                          // left, which the keymap leaves out
+    CHECK(!strcmp(s_log, ""));
+    for (t = 0; t < 800; t += 20) {         // and a way with no character never repeats
+        pif_cumulative_timer1ms += 20;
+        _read(0, 500);
+    }
+    CHECK(!strcmp(s_log, ""));
+
+    // The ways it does have still work, and evt_direction is left alone throughout.
+    _read(500, 1023);
+    CHECK(!strcmp(s_log, "^0"));
+    CHECK(s_direction == JD_UP);
+
+    _setUp();
+    _hookUp("^v");                          // only two ways given
+    _read(0, 500);
+    _read(500, 1023);
+    CHECK(!strcmp(s_log, "^0"));
+}
+
+// Attaching alone is enough to repeat: the times of pifJoystick_Init() stand until they are changed.
+static void test_key_hook_default_repeat(void)
+{
+    uint32_t t;
+
+    _setUp();
+    CHECK(s_joystick._repeat_delay1ms == PIF_JOYSTICK_DEFAULT_REPEAT_DELAY);
+    CHECK(s_joystick._repeat_period1ms == PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD);
+
+    _hookUp("^v<>o.");
+    _read(500, 1023);
+    for (t = 0; t < 700; t += 20) {
+        pif_cumulative_timer1ms += 20;
+        _read(500, 1023);
+    }
+    CHECK(!strcmp(s_log, "^0 ^1 ^2"));      // at 500 and at 660, with the defaults
+}
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
+
+
 typedef struct
 {
     const char *p_name;
@@ -195,10 +366,21 @@ int main(void)
         { "calibrate center rejects ends", test_calibrate_center_rejects_ends },
         { "sig data", test_sig_data },
         { "digital with median", test_digital_with_median },
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+        { "key hook: a way is a character", test_key_hook_direction },
+        { "key hook: a diagonal is the new way", test_key_hook_diagonal },
+        { "key hook: a held way repeats", test_key_hook_repeat },
+        { "key hook: a way the keymap leaves out", test_key_hook_gap },
+        { "key hook: the times it starts with", test_key_hook_default_repeat },
+#endif
     };
     unsigned i, failed = 0;
 
-    printf("test_pif_joystick\n");
+    printf("test_pif_joystick"
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+            " +key hook"
+#endif
+            "\n");
     for (i = 0; i < sizeof(kTests) / sizeof(kTests[0]); i++) {
         s_failed = FALSE;
         (*kTests[i].test)();

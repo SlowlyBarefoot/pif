@@ -104,6 +104,7 @@
 //#define PIF_COLLECT_SIGNAL_SERVO
 //#define PIF_COLLECT_SIGNAL_SOLENOID
 //#define PIF_COLLECT_SIGNAL_UART
+//#define PIF_COLLECT_SIGNAL_VS1838B
 
 // Characters of text a transfer task pass hands to pifLog at most, beyond the line it is on.
 //#define PIF_COLLECT_SIGNAL_TEXT_SIZE		96
@@ -127,6 +128,7 @@
 // Puts in evt_tap and p_tap_issuer of PifUart and PifCan: every byte or frame they receive or hand to the
 // hardware goes to the tap too, a packet capture for example. Without it the modules have no tap at all.
 //#define PIF_USE_COMM_TAP
+
 
 // -------- pifDshot -----------------------------
 
@@ -211,6 +213,7 @@
 // it has.
 //#define PIF_GRAPHICS_NO_DEFAULT_FONT
 
+
 // -------- pifGy86 ------------------------------
 
 // How long pifGy86_Init() leaves the auxiliary bus of the MPU-6050 after tying it to the host bus before it
@@ -229,7 +232,7 @@
 
 // How long one measurement of the self test in pifHmc5883_Init() is given to report itself ready before the
 // calibration of the axes gives up. A single measurement takes 6ms.
-//#define PIF_HMC5883_MEASURE_TIMEOUT_MS		50
+//#define PIF_HMC5883_MEASURE_TIMEOUT_MS	50
 
 
 // -------- pifJoystick --------------------------
@@ -240,6 +243,17 @@
 // Position an axis has to reach for the direction to point that way, and to fall below to let go of it.
 //#define PIF_JOYSTICK_DIRECTION_ON		    500
 //#define PIF_JOYSTICK_DIRECTION_OFF		300
+
+// Puts in pifJoystick_AttachKeyHook() and pifJoystick_SetRepeatTime(): the stick read as a source of keys,
+// where each way becomes a character of a keymap and a held way repeats on the task that samples the
+// stick. It is what drives a menu from a thumbstick, and a product that reads the stick as an axis or a
+// direction wants none of it. 11 bytes of every PifJoystick as well as the code.
+//#define PIF_USE_JOYSTICK_KEY_HOOK
+
+// Times a held way repeats at, where PIF_USE_JOYSTICK_KEY_HOOK is in: the first repeat after the delay,
+// the rest a period apart. pifJoystick_SetRepeatTime() changes them per instance.
+//#define PIF_JOYSTICK_DEFAULT_REPEAT_DELAY	    500
+//#define PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD	150
 
 
 // -------- pifKeypad ----------------------------
@@ -268,6 +282,29 @@
 //#define PIF_LOG_LINE_SIZE					80
 
 
+// -------- pifMenuControl -----------------------
+
+// Puts in PIF_MENU_CONTROL_F_LIST and MCW_ROW, with pifMenuControl_SetRows(), _Row(), _Top(), _ChildCount(),
+// _Nth() and _Position(): a parent whose children are one screen, a list with the cursor on one of them,
+// instead of a screen each. A display of several rows wants it; one of two rows shows a child at a time and
+// does not. The list is drawn from pifMenuControl_Draw(), which every product calls, so without the option
+// the code is not merely unused but absent.
+//#define PIF_USE_MENU_LIST
+
+// Puts in the editor: one number in a range, which most leaves of a menu come down to. MCW_COMMIT and
+// MCW_CANCEL, pifMenuControl_OpenEdit(), _CloseEdit(), _IsEditing() and _Value(), and the keys the editor
+// takes before the menu sees them. It is 10 bytes of every PifMenuControl as well as the code, and a
+// product whose values live in a dictionary of its own -- pifParam, say, which counts and clamps them
+// itself -- has no use for a second one.
+//#define PIF_USE_MENU_EDIT
+
+// Puts in pifMenuControl_UseMemory() and pifMenuControl_Clear(), which remember for each item the child it
+// was last in so that ENTER goes back there instead of to the first child. One byte an item, taken by the
+// call and not by pifMenuControl_Init(), so a menu that is not given it costs nothing. Without the option
+// the module allocates nothing at all.
+//#define PIF_USE_MENU_MEMORY
+
+
 // -------- pifModbus ----------------------------
 
 // Time in ms a master waits for the response once the request is out, and for each next byte of it.
@@ -293,7 +330,7 @@
 
 // How long pifMpu60x0I2c_Init() and pifMpu60x0Spi_Init() leave the device after a reset before they read or
 // write a register. 0 for a platform that waits for the device somewhere else.
-//#define PIF_MPU60X0_RESET_DELAY_MS			100
+//#define PIF_MPU60X0_RESET_DELAY_MS		100
 
 
 // -------- pifMs5611 ----------------------------
@@ -343,6 +380,16 @@
 // -------- pifPwmGen ----------------------------
 
 //#define PIF_PWM_GEN_MAX_DUTY				1000
+
+
+// -------- pifRc522 -----------------------------
+
+// How long one exchange with a card waits for the chip, in ms. Above the 25ms the timer of the chip is set
+// to, so that the timer, not this, ends an exchange no card answers.
+//#define PIF_RC522_COMM_TIMEOUT_MS			40
+
+// How long the CRC_A unit of the chip is given, in ms. It takes at most some tens of us.
+//#define PIF_RC522_CRC_TIMEOUT_MS			10
 
 
 // -------- pifRingBuffer ------------------------
@@ -548,6 +595,52 @@
 
 // Baud rate of the UART of pif_usb_cdc, which only the periods of its tasks follow.
 //#define PIF_USB_CDC_BAUDRATE				10000000UL
+
+
+// -------- pifVs1838b ---------------------------
+
+// Period in ms of the task that raises the events of the receiver.
+//#define PIF_VS1838B_CONTROL_PERIOD		20
+
+// How far a measured width may differ from its nominal value and still count as it, in percent, 1 to 49.
+// The gain control of the receiver stretches the bursts it reports and shortens the spaces between them,
+// so the tolerance covers more than the clock of the remote.
+//#define PIF_VS1838B_TOLERANCE				30
+
+// Time in ms without a frame after which the key counts as let go. A remote repeats every 110 ms while a
+// key is held, so it has to be longer than that.
+//#define PIF_VS1838B_RELEASE_TIME			150
+
+// Quiet time in us on the line that ends a frame. Only PIF_USE_VS1838B_RAW uses it.
+//#define PIF_VS1838B_GAP_US				10000UL
+
+// Frames the decoder holds for the task, a power of two of at least 2. Each one takes 8 bytes.
+//#define PIF_VS1838B_QUEUE_SIZE			4
+
+// Nominal widths in us of the parts of a NEC frame, for a remote that keeps to a timing of its own.
+//#define PIF_VS1838B_LEADER_MARK_US		9000
+//#define PIF_VS1838B_LEADER_SPACE_US		4500
+//#define PIF_VS1838B_REPEAT_SPACE_US		2250
+//#define PIF_VS1838B_BIT_MARK_US			560
+//#define PIF_VS1838B_ZERO_SPACE_US			560
+//#define PIF_VS1838B_ONE_SPACE_US			1690
+
+// Puts in pifVs1838b_AttachRawBuffer() and evt_raw: the widths of a whole frame handed to the application.
+// It is how a protocol this module does not decode is reached, and how the codes of an unknown remote are
+// read off in the first place. A pointer and 4 bytes of every PifVs1838b as well as the code; the buffer
+// itself is the caller's.
+//#define PIF_USE_VS1838B_RAW
+
+// Puts in pifVs1838b_AttachKeyHook() and pifVs1838b_SetRepeatTime(): the remote read as a source of keys,
+// where a command becomes a character of a keymap and a held key repeats on the task that raises the
+// events. It is what drives a menu from a remote, and a product that reads the frames itself wants none
+// of it. Three pointers and 8 bytes of every PifVs1838b as well as the code.
+//#define PIF_USE_VS1838B_KEY_HOOK
+
+// Times a held key repeats at, where PIF_USE_VS1838B_KEY_HOOK is in: the first repeat after the delay,
+// the rest a period apart. pifVs1838b_SetRepeatTime() changes them per instance.
+//#define PIF_VS1838B_DEFAULT_REPEAT_DELAY	500
+//#define PIF_VS1838B_DEFAULT_REPEAT_PERIOD	150
 
 
 // -------- pifXmodem ----------------------------

@@ -29,12 +29,12 @@ static void _log(const char* p_text)
     s_len += sprintf(s_log + s_len, "%s%s", s_len ? " " : "", p_text);
 }
 
-static void _evtPressed(char ch)
+static void _evtPressed(PifKeypad* p_owner, char ch)
 {
     _log("P");
 }
 
-static void _evtReleased(char ch, uint32_t on_time)
+static void _evtReleased(PifKeypad* p_owner, char ch, uint32_t on_time)
 {
     char text[16];
 
@@ -42,17 +42,17 @@ static void _evtReleased(char ch, uint32_t on_time)
     _log(text);
 }
 
-static void _evtLongPressed(char ch, uint32_t on_time)
+static void _evtLongPressed(PifKeypad* p_owner, char ch, uint32_t on_time)
 {
     _log("L");
 }
 
-static void _evtDoublePressed(char ch)
+static void _evtDoublePressed(PifKeypad* p_owner, char ch)
 {
     _log("D");
 }
 
-static void _evtRepeated(char ch, uint16_t count)
+static void _evtRepeated(PifKeypad* p_owner, char ch, uint16_t count)
 {
     char text[24];
 

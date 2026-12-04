@@ -14,7 +14,11 @@
  *         --dead zone, inversion--> position --hysteresis--> direction
  *
  * X grows to the right and Y grows upwards. An axis that reads the other way round is turned with
- * pifJoystick_SetInvert(). The push button of a thumbstick is a key of a PifKeypad.
+ * pifJoystick_SetInvert().
+ *
+ * With PIF_USE_JOYSTICK_KEY_HOOK the stick is also read as a source of keys, for a menu to be driven by:
+ * see pifJoystick_AttachKeyHook(). The push button of a thumbstick is a key of a PifKeypad, which attaches
+ * to the same hook, so that the two together drive a menu as one device would.
  */
 #ifndef PIF_JOYSTICK_H
 #define PIF_JOYSTICK_H
@@ -22,11 +26,26 @@
 
 #include "core/pif_task_manager.h"
 #include "filter/pif_noise_filter.h"
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+#include "input/pif_key_hook.h"
+#endif
 
 
 #ifndef PIF_JOYSTICK_CONTROL_PERIOD
 	#define PIF_JOYSTICK_CONTROL_PERIOD		20		///< Period in ms of the joystick task
 #endif
+
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+#ifndef PIF_JOYSTICK_DEFAULT_REPEAT_DELAY
+	#define PIF_JOYSTICK_DEFAULT_REPEAT_DELAY	500	///< Time in ms a direction is held before it repeats
+#endif
+
+#ifndef PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD
+	#define PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD	150	///< Time in ms between the repeats of a direction
+#endif
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
 
 #ifndef PIF_JOYSTICK_RANGE
 	#define PIF_JOYSTICK_RANGE				1000	///< Position at full deflection
@@ -124,11 +143,24 @@ struct StPifJoystick
 	int16_t _raw[JA_COUNT];						///< Last raw value of each axis, after the filter
 	int16_t _position[JA_COUNT];				///< Last position of each axis
 	uint8_t _direction;							///< Bits of PifJoystickDirection
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+	uint16_t _repeat_delay1ms;					///< Default: PIF_JOYSTICK_DEFAULT_REPEAT_DELAY
+	uint16_t _repeat_period1ms;					///< Default: PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD. 0: no repeat
+#endif
 
 	// Private Member Variable
 	PifNoiseFilter *__p_filter[JA_COUNT];
 	BOOL __updated;								///< _raw holds a sample that Process has not used yet
 	BOOL __sampled;								///< _raw holds a sample at all
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+	PifKeyHook *__p_key_hook;
+	PifIssuerP __p_issuer;						///< pifJoystick_AttachKeyHook(): handed back with its events
+	const char *__p_keymap;						///< UP, DOWN, LEFT, RIGHT, from pifJoystick_AttachKeyHook()
+	uint8_t __keymap_size;						///< Characters of it that are read, 4 at most
+	char __held;								///< Character the direction holds, 0 for none
+	uint16_t __repeat;							///< Repeats raised for the held direction
+	uint32_t __held_time;						///< When the direction took it, from pif_cumulative_timer1ms
+#endif
 
 	// Private Action Function
 	PifActJoystickRead __act_read;
@@ -205,6 +237,44 @@ BOOL pifJoystick_CalibrateCenter(PifJoystick *p_owner);
  * @return `TRUE` if both filters are valid and attached, otherwise `FALSE`.
  */
 BOOL pifJoystick_AttachFilter(PifJoystick *p_owner, PifNoiseFilter *p_filter_x, PifNoiseFilter *p_filter_y);
+
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+/**
+ * @brief Reads the stick as a source of keys: a direction becomes a character, and holding it repeats.
+ *
+ * A stick knows that it moved left, not that left is '<' on this product, so it is given the keymap for
+ * that. Only the first four characters are read -- UP, DOWN, LEFT, RIGHT -- which is why the whole keymap
+ * of pifMenuKey_Init() may be handed over: the tail is never looked at. A space is a way the product does
+ * not use, and nothing is raised for it.
+ *
+ * A stick has no repeat of its own, so this module makes one on the task of pifJoystick_Start(), at the
+ * times of pifJoystick_SetRepeatTime(). evt_direction is left alone and still raised.
+ *
+ * **A diagonal is read as the way it just moved.** The bits of a direction say nothing of how far the stick
+ * went, so a stick held up and rolled into JD_UP | JD_RIGHT gives RIGHT: the bit that was not set before is
+ * the one the user meant. Where two bits arrive together, which a stick seldom does in one scan of 20 ms,
+ * they are taken in the order UP, DOWN, LEFT, RIGHT and the first of them is raised.
+ *
+ * @param p_owner Pointer to the joystick instance.
+ * @param p_key_hook The hook of whatever reads the keys, or NULL to stop reading the stick that way.
+ * @param p_issuer Handed back with every event of the hook.
+ * @param p_keymap A character per way from UP, as pifMenuKey_Init() takes it. Not copied, so it outlives
+ *        the call.
+ * @return TRUE on success. FALSE with E_INVALID_PARAM for a NULL instance.
+ */
+BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+		const char *p_keymap);
+
+/**
+ * @brief Sets when a held direction repeats through the key hook.
+ * @param delay1ms Time in ms it is held before the first repeat.
+ * @param period1ms Time in ms between the repeats after it, or 0 for a direction that never repeats.
+ * @return TRUE on success. FALSE with E_INVALID_PARAM for a period of 0 with a delay, which says nothing.
+ */
+BOOL pifJoystick_SetRepeatTime(PifJoystick *p_owner, uint16_t delay1ms, uint16_t period1ms);
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
 
 /**
  * @brief Gives a reading, through the attached filters if any, for a joystick without act_read. It may

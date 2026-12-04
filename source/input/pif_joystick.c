@@ -59,6 +59,80 @@ static uint32_t _doTask(PifTask *p_task)
 	return 0;
 }
 
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+// The ways a direction may point, in the order a diagonal that arrives whole is taken, and in the order of
+// the keymap: its first four characters are UP, DOWN, LEFT, RIGHT.
+static const uint8_t c_dir_bit[4] = { JD_UP, JD_DOWN, JD_LEFT, JD_RIGHT };
+
+// The character of one way, or 0 for a way the keymap leaves out. A space is what a keymap writes for a way
+// the product does not use, so it stands for nothing at all.
+static char _dirChar(PifJoystick *p_owner, uint8_t i)
+{
+	char ch;
+
+	if (!p_owner->__p_keymap || i >= p_owner->__keymap_size) return 0;
+	ch = p_owner->__p_keymap[i];
+	return ch == ' ' ? 0 : ch;
+}
+
+// Takes the character and starts its repeat. A character of 0 only lets go of the one that was held.
+static void _hold(PifJoystick *p_owner, char ch)
+{
+	p_owner->__held = ch;
+	p_owner->__repeat = 0;
+	p_owner->__held_time = pif_cumulative_timer1ms;
+}
+
+// What the hook is told when the direction changes. The stick is only a source of keys here: the bits
+// themselves have gone to evt_direction already.
+static void _keyDirection(PifJoystick *p_owner, uint8_t added, uint8_t direction)
+{
+	uint8_t i;
+	char ch;
+
+	// The bit that was just set is the way the stick moved, whatever else it still holds. With none of them
+	// new, a direction that no longer holds the character lets go of it; one that still holds it repeats on.
+	if (!added) {
+		if (p_owner->__held) {
+			for (i = 0; i < 4; i++) {
+				if (_dirChar(p_owner, i) == p_owner->__held) break;
+			}
+			if (i >= 4 || !(direction & c_dir_bit[i])) _hold(p_owner, 0);
+		}
+		return;
+	}
+	for (i = 0; i < 4; i++) {
+		if (!(added & c_dir_bit[i])) continue;
+		ch = _dirChar(p_owner, i);
+		_hold(p_owner, ch);
+		if (ch && p_owner->__p_key_hook->evt_pressed) {
+			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_issuer, ch);
+		}
+		return;
+	}
+}
+
+// Raises the repeat of a held direction when it is due, from the task that samples the stick.
+static void _keyRepeat(PifJoystick *p_owner)
+{
+	uint32_t due;
+
+	if (!p_owner->__held || !p_owner->_repeat_period1ms) return;
+	if (!p_owner->__p_key_hook || !p_owner->__p_key_hook->evt_repeated) return;
+
+	// The first repeat comes at the delay and the rest a period apart, counting from 1, as a key of
+	// pifKeypad does. One a pass at most, so a pass that came late does not let a burst out.
+	due = (uint32_t)p_owner->_repeat_delay1ms + (uint32_t)p_owner->__repeat * p_owner->_repeat_period1ms;
+	if (!PIF_CHECK_ELAPSE_TIME_1MS(p_owner->__held_time, due)) return;
+
+	if (p_owner->__repeat < 0xFFFF) p_owner->__repeat++;
+	else p_owner->__held_time += p_owner->_repeat_period1ms;	// the count has stopped: keep the pace by hand
+	(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_issuer, p_owner->__held, p_owner->__repeat);
+}
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
+
 BOOL pifJoystick_Init(PifJoystick *p_owner, PifId id, int16_t raw_min, int16_t raw_max, PifActJoystickRead act_read)
 {
 	int i;
@@ -74,6 +148,10 @@ BOOL pifJoystick_Init(PifJoystick *p_owner, PifId id, int16_t raw_min, int16_t r
 	if (id == PIF_ID_AUTO) id = pif_id++;
 	p_owner->_id = id;
 	p_owner->_control_period_1ms = PIF_JOYSTICK_CONTROL_PERIOD;
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+	p_owner->_repeat_delay1ms = PIF_JOYSTICK_DEFAULT_REPEAT_DELAY;
+	p_owner->_repeat_period1ms = PIF_JOYSTICK_DEFAULT_REPEAT_PERIOD;
+#endif
 	for (i = 0; i < JA_COUNT; i++) {
 		p_owner->_cal[i]._min = raw_min;
 		p_owner->_cal[i]._center = ((int32_t)raw_min + raw_max) / 2;
@@ -172,6 +250,45 @@ BOOL pifJoystick_AttachFilter(PifJoystick *p_owner, PifNoiseFilter *p_filter_x, 
 	return TRUE;
 }
 
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+
+BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+		const char *p_keymap)
+{
+	size_t size;
+
+	if (!p_owner) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	// Only the four ways are read, so the whole keymap of a menu may be handed over: its tail is never
+	// looked at.
+	size = p_keymap ? strlen(p_keymap) : 0;
+	if (size > 4) size = 4;
+
+	p_owner->__p_key_hook = p_key_hook;
+	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_keymap = p_keymap;
+	p_owner->__keymap_size = (uint8_t)size;
+	_hold(p_owner, 0);
+	return TRUE;
+}
+
+BOOL pifJoystick_SetRepeatTime(PifJoystick *p_owner, uint16_t delay1ms, uint16_t period1ms)
+{
+	if (!p_owner || (delay1ms && !period1ms)) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	p_owner->_repeat_delay1ms = delay1ms;
+	p_owner->_repeat_period1ms = period1ms;
+	return TRUE;
+}
+
+#endif	// PIF_USE_JOYSTICK_KEY_HOOK
+
 void pifJoystick_sigData(PifJoystick *p_owner, int16_t x, int16_t y)
 {
 	int16_t raw[JA_COUNT] = { x, y };
@@ -227,9 +344,19 @@ void pifJoystick_Process(PifJoystick *p_owner)
 	dir_y = _axisDirection(position[JA_Y], (p_owner->_direction & JD_UP) ? 1 : (p_owner->_direction & JD_DOWN) ? -1 : 0);
 	direction = (dir_x > 0 ? JD_RIGHT : dir_x < 0 ? JD_LEFT : JD_NONE) | (dir_y > 0 ? JD_UP : dir_y < 0 ? JD_DOWN : JD_NONE);
 	if (direction != p_owner->_direction) {
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+		uint8_t added = (uint8_t)(direction & ~p_owner->_direction);
+#endif
+
 		p_owner->_direction = direction;
 		if (p_owner->evt_direction) (*p_owner->evt_direction)(p_owner, direction);
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+		if (p_owner->__p_key_hook) _keyDirection(p_owner, added, direction);
+#endif
 	}
+#ifdef PIF_USE_JOYSTICK_KEY_HOOK
+	if (p_owner->__p_key_hook) _keyRepeat(p_owner);
+#endif
 }
 
 BOOL pifJoystick_SetControlPeriod(PifJoystick *p_owner, uint16_t period1ms)

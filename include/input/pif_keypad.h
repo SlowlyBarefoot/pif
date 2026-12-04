@@ -30,17 +30,18 @@
 	#define COLLECT_SIGNAL_KEYPAD	///< Defined when PIF_COLLECT_SIGNAL is on and PIF_COLLECT_SIGNAL_KEYPAD is too
 	#include "monitor/pif_collect_signal.h"
 #endif
+#include "input/pif_key_hook.h"
 
 
 #ifndef PIF_KEYPAD_DEFAULT_HOLD_TIME
-#define PIF_KEYPAD_DEFAULT_HOLD_TIME		100	///< Default time in ms a press has to last to count
+#define PIF_KEYPAD_DEFAULT_HOLD_TIME		100		///< Default time in ms a press has to last to count
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_RELEASE_TIME
 // One scan more of OFF, which drops the lone sampled glitch that would otherwise read as a release and a
 // new press. It cannot go much higher: a press within this time counts as a glitch and rejoins the hold,
 // so the value eats the gap between the two clicks of a double press one for one.
-#define PIF_KEYPAD_DEFAULT_RELEASE_TIME		20	///< Default time in ms a release has to last to count. 0 takes it at once.
+#define PIF_KEYPAD_DEFAULT_RELEASE_TIME		20		///< Default time in ms a release has to last to count. 0 takes it at once.
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_LONG_TIME
@@ -48,18 +49,18 @@
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_DOUBLE_TIME
-#define PIF_KEYPAD_DEFAULT_DOUBLE_TIME		300	///< Default time in ms within which a second press makes a double press
+#define PIF_KEYPAD_DEFAULT_DOUBLE_TIME		300		///< Default time in ms within which a second press makes a double press
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_REPEAT_DELAY
-#define PIF_KEYPAD_DEFAULT_REPEAT_DELAY		500	///< Default time in ms of holding before the first repeat
+#define PIF_KEYPAD_DEFAULT_REPEAT_DELAY		500		///< Default time in ms of holding before the first repeat
 #endif
 
 #ifndef PIF_KEYPAD_DEFAULT_REPEAT_PERIOD
-#define PIF_KEYPAD_DEFAULT_REPEAT_PERIOD	100	///< Default time in ms between the repeats
+#define PIF_KEYPAD_DEFAULT_REPEAT_PERIOD	100		///< Default time in ms between the repeats
 #endif
 
-#define PIF_KEYPAD_CONTROL_PERIOD		20	///< Period in ms of the scanning task
+#define PIF_KEYPAD_CONTROL_PERIOD			20		///< Period in ms of the scanning task
 
 
 /**
@@ -67,11 +68,11 @@
  */
 typedef enum EnPifKeyState
 {
-	KS_IDLE,	///< Not pressed
-	KS_PRESSED,	///< Pressed, not yet for the hold time
-	KS_HOLD,	///< Held past the hold time
+	KS_IDLE,		///< Not pressed
+	KS_PRESSED,		///< Pressed, not yet for the hold time
+	KS_HOLD,		///< Held past the hold time
 	KS_RELEASING,	///< Let go, not yet for the release time
-	KS_RELEASED	///< Just released
+	KS_RELEASED		///< Just released
 } PifKeyState;
 
 #ifdef COLLECT_SIGNAL_KEYPAD
@@ -96,39 +97,48 @@ typedef enum EnPifKeypadCsFlag
 #endif	// COLLECT_SIGNAL_KEYPAD
 
 
+struct StPifKeypad;
+typedef struct StPifKeypad PifKeypad;
+
 /**
  * @brief Reads the state of all keys.
  *
  * Bit c of p_state[r] is the key in row r and column c, 1 while it is pressed.
+ *
+ * @param p_owner The keypad, so that one function may read several of them.
+ * @param p_state Takes the state, one word a row.
  */
-typedef void (*PifActKeypadAcquire)(uint16_t* p_state);
+typedef void (*PifActKeypadAcquire)(PifKeypad *p_owner, uint16_t *p_state);
 
 /**
  * @brief Reports a press of the key ch.
+ *
+ * Every event is given the keypad, so that one function may serve several of them.
  */
-typedef void (*PifEvtKeypadPressed)(char ch);
+typedef void (*PifEvtKeypadPressed)(PifKeypad *p_owner, char ch);
 
 /**
  * @brief Reports a double press of the key ch.
  */
-typedef void (*PifEvtKeypadDoublePressed)(char ch);
+typedef void (*PifEvtKeypadDoublePressed)(PifKeypad *p_owner, char ch);
 
 /**
  * @brief Reports the release of the key ch held for on_time ms.
  */
-typedef void (*PifEvtKeypadReleased)(char ch, uint32_t on_time);
+typedef void (*PifEvtKeypadReleased)(PifKeypad *p_owner, char ch, uint32_t on_time);
 
 /**
  * @brief Reports a long press of the key ch held for on_time ms so far.
  */
-typedef void (*PifEvtKeypadLongPressed)(char ch, uint32_t on_time);
+typedef void (*PifEvtKeypadLongPressed)(PifKeypad *p_owner, char ch, uint32_t on_time);
 
 /**
  * @brief Reports a repeat of the key ch while it is held.
+ * @param p_owner The keypad.
  * @param ch The key.
  * @param count 1 for the first repeat, then 2, 3 and so on. It stops at 65535.
  */
-typedef void (*PifEvtKeypadRepeated)(char ch, uint16_t count);
+typedef void (*PifEvtKeypadRepeated)(PifKeypad *p_owner, char ch, uint16_t count);
 
 
 /**
@@ -137,11 +147,11 @@ typedef void (*PifEvtKeypadRepeated)(char ch, uint16_t count);
  */
 typedef struct StPifKey
 {
-	PifKeyState state;	///< State of the key
-	BOOL pressed;	///< Pressed for longer than the hold time
-	BOOL short_clicked;	///< A short click waits for the double press window to close
+	PifKeyState state;		///< State of the key
+	BOOL pressed;			///< Pressed for longer than the hold time
+	BOOL short_clicked;		///< A short click waits for the double press window to close
 	BOOL double_pressed;	///< The press is the second of a double press
-	BOOL long_pressed;	///< evt_long_pressed was raised for this press
+	BOOL long_pressed;		///< evt_long_pressed was raised for this press
 	uint32_t pressed_time;	///< Time of the press, from pif_cumulative_timer1ms
 	uint32_t released_time;	///< Time the key was let go, which ends the press however long the release takes to settle
 	uint32_t first_time;	///< Time of the first press of a possible double press
@@ -155,10 +165,8 @@ typedef struct StPifKey
  * @class StPifKeypad
  * @brief Keypad controller context used to scan keys and generate key events.
  */
-typedef struct StPifKeypad
+struct StPifKeypad
 {
-	// Public Member Variable
-
 	// Public Event Function
 	/// A press shorter than _hold_time1ms is noise and raises no event.
 	PifEvtKeypadPressed evt_pressed;				///< At _double_time1ms of holding, or with evt_released for a short click
@@ -178,6 +186,8 @@ typedef struct StPifKeypad
 	uint16_t _repeat_period1ms;						///< Default: PIF_KEYPAD_DEFAULT_REPEAT_PERIOD
 
 	// Private Member Variable
+	PifKeyHook *__p_key_hook;
+	PifIssuerP __p_issuer;							///< pifKeypad_AttachKeyHook(): handed back with its events
     PifTask* __p_task;
 	const char* __p_user_keymap;
 	uint8_t __num_block;
@@ -190,7 +200,7 @@ typedef struct StPifKeypad
 
 	// Private Action Function
 	PifActKeypadAcquire __act_acquire;
-} PifKeypad;
+};
 
 
 #ifdef __cplusplus
@@ -252,6 +262,20 @@ BOOL pifKeypad_SetKeymap(PifKeypad* p_owner, uint8_t num, const char* p_user_key
  *         when a filter takes another type.
  */
 BOOL pifKeypad_AttachFilter(PifKeypad *p_owner, PifNoiseFilter **pp_filter);
+
+/**
+ * @brief Reads the pad as a source of keys, beside whatever else reads it.
+ *
+ * Every key that goes down and every repeat of a held key is given to the hook as well as to evt_pressed
+ * and evt_repeated, which are left alone. So a product may count its keys in one place and drive a menu
+ * from another, and a stick may attach to the same hook for the four ways while the pad gives the rest.
+ *
+ * @param p_owner Pointer to the keypad instance.
+ * @param p_key_hook The hook of whatever reads the keys, or NULL to stop reading the pad that way.
+ * @param p_issuer Handed back with every event of the hook.
+ * @return TRUE on success. FALSE with E_INVALID_PARAM for a NULL instance.
+ */
+BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer);
 
 /**
  * @brief Sets the threshold for entering hold state.
