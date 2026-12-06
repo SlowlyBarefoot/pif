@@ -118,10 +118,14 @@
  * PIF_ID_AUTO lets the module take the next free one.
  */
 typedef uint16_t PifId;
+
 /**
- * @brief Opaque pointer handed back to a callback, usually the object that registered it.
+ * @brief Context the application hands over, given back to the callbacks it registered.
+ *
+ * Used only as PifContext*: an incomplete type, so it cannot be declared or dereferenced,
+ * and it converts to and from any void* without a cast.
  */
-typedef void* PifIssuerP;
+typedef void PifContext;
 
 #ifdef PIF_USE_COMM_TAP
 /**

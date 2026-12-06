@@ -52,10 +52,10 @@ extern "C" {
  * @param id Unique object identifier. Use `PIF_ID_AUTO` to assign one automatically.
  * @param p_port I2C port used to communicate with the LCD expander.
  * @param addr 7-bit I2C slave address of the LCD expander.
- * @param p_client User-defined pointer passed to lower I2C layers.
+ * @param p_context User-defined pointer passed to lower I2C layers.
  * @return `TRUE` if initialization succeeds, otherwise `FALSE`.
  */
-BOOL pifPmlcdI2c_Init(PifPmlcdI2c* p_owner, PifId id, PifI2cPort* p_port, uint8_t addr, void *p_client);
+BOOL pifPmlcdI2c_Init(PifPmlcdI2c *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Releases driver resources and unregisters the I2C device.

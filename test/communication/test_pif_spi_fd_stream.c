@@ -84,9 +84,9 @@ static BOOL _actStartTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *
     return TRUE;
 }
 
-static uint16_t _clientSending(void *p_client, PifActTransportSend act_send)
+static uint16_t _clientSending(PifContext *p_context, PifActTransportSend act_send)
 {
-    Client *p_owner = p_client;
+    Client *p_owner = p_context;
     uint16_t length;
 
     if (p_owner->tx_pos >= p_owner->tx_size) return 0;
@@ -96,9 +96,9 @@ static uint16_t _clientSending(void *p_client, PifActTransportSend act_send)
     return length;
 }
 
-static BOOL _clientParsing(void *p_client, PifActTransportReceive act_receive)
+static BOOL _clientParsing(PifContext *p_context, PifActTransportReceive act_receive)
 {
-    Client *p_owner = p_client;
+    Client *p_owner = p_context;
     uint16_t length;
 
     length = (*act_receive)(p_owner->p_transport, p_owner->rx + p_owner->rx_size,
@@ -107,9 +107,9 @@ static BOOL _clientParsing(void *p_client, PifActTransportReceive act_receive)
     return length > 0;
 }
 
-static void _clientAbortRx(void *p_client)
+static void _clientAbortRx(PifContext *p_context)
 {
-    ((Client *)p_client)->abort_count++;
+    ((Client *)p_context)->abort_count++;
 }
 
 static void _attach(const uint8_t *p_tx, uint16_t tx_size, BOOL parsing)

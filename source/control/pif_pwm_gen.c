@@ -30,9 +30,9 @@ static void _beginPeriod(PifPwmGen* p_owner)
 	pifTimer_Start(p_owner->__p_timer, p_owner->__on_time);
 }
 
-static void _evtFinish(PifIssuerP p_issuer)
+static void _evtFinish(PifContext *p_context)
 {
-	PifPwmGen* p_owner = (PifPwmGen*)p_issuer;
+	PifPwmGen *p_owner = (PifPwmGen*)p_context;
 
 	if (p_owner->__phase_on) {
 		p_owner->__phase_on = FALSE;

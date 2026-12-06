@@ -18,10 +18,10 @@ extern "C" {
  * @brief Tells whether a MPU-6000/6050 answers on the port, by reading its ID register through a temporary device. Only the MPU-6000 has a SPI interface, so
  *        besides WHO_AM_I the product ID has to be one of its known revisions.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu60x0Spi_Detect(PifSpiPort* p_spi, void *p_client);
+BOOL pifMpu60x0Spi_Detect(PifSpiPort *p_spi, PifContext *p_context);
 
 /**
  * @brief Adds the MPU-6000/6050 to the SPI port and sets it up. The chip is reset first, with
@@ -31,11 +31,11 @@ BOOL pifMpu60x0Spi_Detect(PifSpiPort* p_spi, void *p_client);
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param p_imu_sensor IMU sensor the driver registers its sensors with.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu60x0Spi_Init(PifMpu60x0* p_owner, PifId id, PifSpiPort* p_spi, void *p_client, PifImuSensor* p_imu_sensor);
+BOOL pifMpu60x0Spi_Init(PifMpu60x0 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor);
 
 /**
  * @brief Removes the device of the sensor from the port.

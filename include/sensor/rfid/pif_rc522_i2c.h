@@ -30,10 +30,10 @@ extern "C" {
  *        through a temporary device.
  * @param p_i2c I2C port the device is on.
  * @param addr 7 bit address, from PIF_RC522_I2C_ADDR().
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE when one answered, FALSE otherwise.
  */
-BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client);
+BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Adds the MFRC522 to the I2C port and sets it up with pifRc522_Config().
@@ -41,11 +41,11 @@ BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client);
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_i2c I2C port the device is on.
  * @param addr 7 bit address, from PIF_RC522_I2C_ADDR().
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param name Name of the detect task. If NULL, "RC522" is used.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifRc522I2c_Init(PifRc522 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, void *p_client,
+BOOL pifRc522I2c_Init(PifRc522 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context,
 		const char *name);
 
 /**

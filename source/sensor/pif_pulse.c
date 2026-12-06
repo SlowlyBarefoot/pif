@@ -281,7 +281,7 @@ BOOL pifPulse_sigEdge(PifPulse* p_owner, PifPulseState state, uint32_t time_us)
 	p_owner->__seq++;
 
 	if (rtn && p_owner->__evt_edge) {
-		(*p_owner->__evt_edge)(state, p_owner->__p_issuer);
+		(*p_owner->__evt_edge)(state, p_owner->__p_context);
 	}
 
 #ifdef COLLECT_SIGNAL_PULSE
@@ -291,10 +291,10 @@ BOOL pifPulse_sigEdge(PifPulse* p_owner, PifPulseState state, uint32_t time_us)
 	return rtn;
 }
 
-void pifPulse_AttachEvtEdge(PifPulse* p_owner, PifEvtPulseEdge evt_edge, PifIssuerP p_issuer)
+void pifPulse_AttachEvtEdge(PifPulse *p_owner, PifEvtPulseEdge evt_edge, PifContext *p_context)
 {
 	p_owner->__evt_edge = evt_edge;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 }
 
 #ifdef COLLECT_SIGNAL_PULSE

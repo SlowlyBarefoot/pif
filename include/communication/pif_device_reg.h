@@ -59,9 +59,9 @@ struct StPifDeviceReg
 	uint16_t max_transfer_size;			///< Largest transfer the port takes, or 0 for any size.
 
 	// Read-only Member Variable
-	PifId _id;	///< Instance ID
-	void *_p_client;	///< Client context given to pifDeviceReg_Init()
-	volatile PifDeviceRegState _state;		///< Of the transfer that holds the port for this device.
+	PifId _id;							///< Instance ID
+	PifContext *_p_context;				///< Context given to pifDeviceReg_Init()
+	volatile PifDeviceRegState _state;	///< Of the transfer that holds the port for this device.
 
 	// Private Member Variable
 	const PifDeviceRegOps *__p_ops;
@@ -77,10 +77,10 @@ extern "C" {
  * @brief Sets up the device part of a bus device. A bus driver calls it when it adds a device.
  * @param p_owner Pointer to the device embedded in the bus device.
  * @param id Logical ID, or PIF_ID_AUTO.
- * @param p_client Client pointer kept for the port.
+ * @param p_context Context kept for the port.
  * @param p_ops Functions of the bus driver. They must stay valid while the device is used.
  */
-void pifDeviceReg_Init(PifDeviceReg *p_owner, PifId id, void *p_client, const PifDeviceRegOps *p_ops);
+void pifDeviceReg_Init(PifDeviceReg *p_owner, PifId id, PifContext *p_context, const PifDeviceRegOps *p_ops);
 
 /**
  * @brief Reads a block from an internal address of the device, waiting until it is over. With

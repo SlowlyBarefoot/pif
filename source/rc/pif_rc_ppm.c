@@ -80,7 +80,7 @@ static uint16_t _processPulse(PifRcPpm* p_owner, uint16_t diff)
 		p_parent->_good_frames++;
 		p_parent->_last_frame_time = pif_cumulative_timer1ms;
 		if (p_parent->__evt_receive) {
-			(*p_parent->__evt_receive)(p_parent, p_owner->__p_channel, p_parent->__p_issuer);
+			(*p_parent->__evt_receive)(p_parent, p_owner->__p_channel, p_parent->__p_context);
 		}
 	}
 	return diff;

@@ -400,11 +400,11 @@ static BOOL _endSentence(PifGps *p_owner)
 
 /**
  * @brief Timeout callback that marks GPS link state as disconnected.
- * @param p_issuer Issuer object castable to `PifGps`.
+ * @param p_context Context castable to `PifGps`.
  */
-static void _evtTimerFinish(PifIssuerP p_issuer)
+static void _evtTimerFinish(PifContext *p_context)
 {
-    PifGps *p_owner = (PifGps *)p_issuer;
+    PifGps *p_owner = (PifGps *)p_context;
 
 	p_owner->_connect = FALSE;
     p_owner->_fix = FALSE;

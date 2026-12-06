@@ -12,17 +12,17 @@
 
 /**
  * @brief Handles timer-expiration events and transitions the protocol state machine.
- * @param p_issuer Issuer pointer provided by the timer callback context.
+ * @param p_context Context the timer was given.
  * @return None.
  */
-static void _evtTimerRxTimeout(PifIssuerP p_issuer)
+static void _evtTimerRxTimeout(PifContext *p_context)
 {
-	if (!p_issuer) {
+	if (!p_context) {
 		pif_error = E_INVALID_PARAM;
 		return;
 	}
 
-	PifMsp* p_owner = (PifMsp *)p_issuer;
+	PifMsp *p_owner = (PifMsp *)p_context;
 
 #ifndef PIF_NO_LOG
 	pifLog_Printf(LT_ERROR, "MWP:%u(%u) ParsingPacket(Timeout) State:%u Cnt:%u", __LINE__, p_owner->_id,
@@ -243,13 +243,13 @@ static void _triggerSending(PifMsp* p_owner)
 
 /**
  * @brief Driver callback that consumes received bytes and dispatches parsed events.
- * @param p_client Opaque client pointer provided by the communication driver callback.
+ * @param p_context Context the transport hands back.
  * @param act_receive_data Callback used to pull incoming bytes from the underlying driver.
  * @return TRUE when the callback handled data; otherwise FALSE.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifMsp *p_owner = (PifMsp *)p_client;
+	PifMsp *p_owner = (PifMsp *)p_context;
 	uint8_t data;
 
 	while ((*act_receive_data)(p_owner->__p_transport, &data, 1)) {
@@ -263,13 +263,13 @@ static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
 
 /**
  * @brief Driver callback that emits pending transmit bytes from the protocol state machine.
- * @param p_client Opaque client pointer provided by the communication driver callback.
+ * @param p_context Context the transport hands back.
  * @param act_send_data Callback used to push outgoing bytes to the underlying driver.
  * @return Number of bytes transmitted during this callback invocation.
  */
-static uint16_t _evtSending(void *p_client, PifActTransportSend act_send_data)
+static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_data)
 {
-	PifMsp *p_owner = (PifMsp *)p_client;
+	PifMsp *p_owner = (PifMsp *)p_context;
 	uint16_t length = 0;
 	uint8_t *p_data;
 
@@ -417,11 +417,11 @@ void pifMsp_DetachTransport(PifMsp* p_owner)
 	p_owner->__p_transport = NULL;
 }
 
-void pifMsp_AttachEvtReceive(PifMsp* p_owner, PifEvtMspReceive evt_receive, PifEvtMspOtherPacket evt_other_packet, PifIssuerP p_issuer)
+void pifMsp_AttachEvtReceive(PifMsp *p_owner, PifEvtMspReceive evt_receive, PifEvtMspOtherPacket evt_other_packet, PifContext *p_context)
 {
 	p_owner->__evt_receive = evt_receive;
 	p_owner->__evt_other_packet = evt_other_packet;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 }
 
 PifMspFrame pifMsp_ParsingPacket(PifMsp* p_owner, uint8_t data)
@@ -440,11 +440,11 @@ PifMspFrame pifMsp_ParsingPacket(PifMsp* p_owner, uint8_t data)
 #endif
 #endif
 		p_owner->__rx.packet.p_pointer = p_owner->__rx.packet.p_data;
-		if (p_owner->__evt_receive) (*p_owner->__evt_receive)(p_owner, &p_owner->__rx.packet, p_owner->__p_issuer);
+		if (p_owner->__evt_receive) (*p_owner->__evt_receive)(p_owner, &p_owner->__rx.packet, p_owner->__p_context);
 		break;
 
 	case MF_OTHER:
-		if (p_owner->__evt_other_packet) (*p_owner->__evt_other_packet)(p_owner, data, p_owner->__p_issuer);
+		if (p_owner->__evt_other_packet) (*p_owner->__evt_other_packet)(p_owner, data, p_owner->__p_context);
 		break;
 
 	default:

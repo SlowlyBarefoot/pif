@@ -33,7 +33,7 @@ static BOOL _write(PifRc522 *p_owner, uint8_t reg, uint8_t *p_data, uint8_t size
 static const PifRc522Ops s_ops = { _read, _write };
 
 
-BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client)
+BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 	uint8_t version;
 	PifI2cDevice *p_device;
@@ -43,7 +43,7 @@ BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client)
 		return FALSE;
 	}
 
-	p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_client);
+	p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_context);
 	if (!p_device) return FALSE;
 
 	if (!pifDeviceReg_ReadRegByte(&p_device->parent, RC522_REG_VERSION, &version)) return FALSE;
@@ -56,7 +56,7 @@ BOOL pifRc522I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client)
 	return TRUE;
 }
 
-BOOL pifRc522I2c_Init(PifRc522 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, void *p_client,
+BOOL pifRc522I2c_Init(PifRc522 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context,
 		const char *name)
 {
 	PifI2cDevice *p_device;
@@ -68,7 +68,7 @@ BOOL pifRc522I2c_Init(PifRc522 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t ad
 
 	memset(p_owner, 0, sizeof(PifRc522));
 
-	p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+	p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
 	if (!p_device) return FALSE;
 	p_owner->_p_device = &p_device->parent;
 	p_owner->__p_ops = &s_ops;

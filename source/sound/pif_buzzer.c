@@ -93,7 +93,7 @@ static void _nextStep(PifBuzzer* p_owner)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifBuzzer* p_owner = (PifBuzzer*)p_task->_p_client;
+	PifBuzzer *p_owner = (PifBuzzer*)p_task->_p_context;
 
 	if (p_owner->evt_period) (*p_owner->evt_period)(p_owner->_id);
 

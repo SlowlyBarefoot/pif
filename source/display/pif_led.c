@@ -9,7 +9,7 @@ static uint32_t _allBits(PifLed* p_owner)
 
 static uint32_t _doTask(PifTask* p_task)
 {
-    PifLed* p_owner = (PifLed*)p_task->_p_client;
+    PifLed *p_owner = (PifLed*)p_task->_p_context;
 	PifLedBlink* p_blink;
 	uint8_t b;
 

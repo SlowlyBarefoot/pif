@@ -122,13 +122,13 @@ static void _resync(PifRcSbus *p_owner)
 
 /**
  * @brief Parses incoming UART bytes, validates the protocol frame, updates receiver status, and dispatches channel data.
- * @param p_client Pointer to the protocol receiver instance registered as UART client.
+ * @param p_context Context castable to the receiver attached to the UART.
  * @param act_receive_data UART receive function used to pull available bytes.
  * @return TRUE when a full frame is parsed or parser state remains active; otherwise FALSE.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifRcSbus *p_owner = (PifRcSbus *)p_client;
+	PifRcSbus *p_owner = (PifRcSbus *)p_context;
 	uint8_t i, data, flags;
 	uint8_t* p_buffer;
 	uint16_t channels[PIF_SBUS_CHANNEL_COUNT];
@@ -174,7 +174,7 @@ static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
 			for (i = 0; i < PIF_SBUS_CHANNEL_COUNT; i++) {
 				channels[i] = _rawToPulse(channels[i]);
 			}
-			if (p_owner->parent.__evt_receive) (*p_owner->parent.__evt_receive)(&p_owner->parent, channels, p_owner->parent.__p_issuer);
+			if (p_owner->parent.__evt_receive) (*p_owner->parent.__evt_receive)(&p_owner->parent, channels, p_owner->parent.__p_context);
 		}
 		rtn = TRUE;
 		break;

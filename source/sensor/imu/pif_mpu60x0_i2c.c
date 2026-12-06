@@ -3,7 +3,7 @@
 #include "sensor/imu/pif_mpu60x0_i2c.h"
 
 
-BOOL pifMpu60x0I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
+BOOL pifMpu60x0I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 #ifndef PIF_NO_LOG	
 	const char ident[] = "MPU60X0 Ident: ";
@@ -11,7 +11,7 @@ BOOL pifMpu60x0I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
 	uint8_t data;
 	PifI2cDevice* p_device;
 
-    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_client);
+    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, MPU60X0_REG_WHO_AM_I, &data)) return FALSE;
 	// WHO_AM_I does not follow the AD0 pin, so it is the same at either address.
@@ -22,7 +22,7 @@ BOOL pifMpu60x0I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
 	return TRUE;
 }
 
-BOOL pifMpu60x0I2c_Init(PifMpu60x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifMpu60x0I2c_Init(PifMpu60x0 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifI2cDevice *p_device;
 
@@ -33,7 +33,7 @@ BOOL pifMpu60x0I2c_Init(PifMpu60x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_
 
 	memset(p_owner, 0, sizeof(PifMpu60x0));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

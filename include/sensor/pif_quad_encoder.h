@@ -92,9 +92,9 @@ typedef enum EnPifQuadEncoderCsFlag
 /**
  * @brief Called from pifQuadEncoder_sigState whenever the position changes.
  * @param direction 1 or -1.
- * @param p_issuer User context pointer given to pifQuadEncoder_AttachEvtStep.
+ * @param p_context User context pointer given to pifQuadEncoder_AttachEvtStep.
  */
-typedef void (*PifEvtQuadEncoderStep)(int8_t direction, PifIssuerP p_issuer);
+typedef void (*PifEvtQuadEncoderStep)(int8_t direction, PifContext *p_context);
 
 
 struct StPifQuadEncoder;
@@ -125,7 +125,7 @@ struct StPifQuadEncoder
 	BOOL __reverse;
 	int32_t __offset;						///< Added to the counts of __raw to give the position
 	uint32_t __timeout;
-	PifIssuerP __p_issuer;
+	PifContext *__p_context;
 
 #ifdef COLLECT_SIGNAL_QUAD_ENCODER
 	PifCollectSignalChannel __cs[QUAD_ENCODER_CSF_COUNT];
@@ -229,9 +229,9 @@ BOOL pifQuadEncoder_sigState(PifQuadEncoder *p_owner, uint8_t state, uint32_t ti
  * @brief Attaches a callback that pifQuadEncoder_sigState calls whenever the position changes.
  * @param p_owner Pointer to the target object instance.
  * @param evt_step Callback, or NULL to detach it.
- * @param p_issuer User context pointer passed to the callback.
+ * @param p_context User context pointer passed to the callback.
  */
-void pifQuadEncoder_AttachEvtStep(PifQuadEncoder *p_owner, PifEvtQuadEncoderStep evt_step, PifIssuerP p_issuer);
+void pifQuadEncoder_AttachEvtStep(PifQuadEncoder *p_owner, PifEvtQuadEncoderStep evt_step, PifContext *p_context);
 
 #ifdef COLLECT_SIGNAL_QUAD_ENCODER
 

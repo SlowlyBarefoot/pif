@@ -18,10 +18,10 @@ extern "C" {
  * @brief Tells whether a MPU-6000/6050 answers at addr, by reading its ID register through a temporary device.
  * @param p_i2c I2C port the device is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu60x0I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client);
+BOOL pifMpu60x0I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Adds the MPU-6000/6050 at addr to the I2C port and sets it up. The chip is reset first.
@@ -29,11 +29,11 @@ BOOL pifMpu60x0I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client);
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_i2c I2C port the device is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param p_imu_sensor IMU sensor the driver registers its sensors with.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu60x0I2c_Init(PifMpu60x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client, PifImuSensor* p_imu_sensor);
+BOOL pifMpu60x0I2c_Init(PifMpu60x0 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context, PifImuSensor *p_imu_sensor);
 
 /**
  * @brief Removes the device of the sensor from the port.

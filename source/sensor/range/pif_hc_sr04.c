@@ -23,7 +23,7 @@ static void _setState(PifHcSr04* p_owner, PifHcSr04State state)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifHcSr04* p_owner = (PifHcSr04*)p_task->_p_client;
+	PifHcSr04 *p_owner = (PifHcSr04*)p_task->_p_context;
 
 	switch (p_owner->__state) {
 	case HSS_READY:

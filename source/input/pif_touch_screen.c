@@ -239,12 +239,12 @@ static void _processingCalibration(PifTouchScreen* p_owner)
 
 /**
  * @brief Periodic touch task that acquires, filters, and converts touch data.
- * @param p_task Task context that contains a `PifTouchScreen` client pointer.
+ * @param p_task Task whose context is the `PifTouchScreen`.
  * @return Always returns `0` to keep the periodic task active.
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifTouchScreen* p_owner = p_task->_p_client;
+	PifTouchScreen *p_owner = p_task->_p_context;
 	PifTftLcd* p_lcd = p_owner->__p_lcd;
 	int16_t tpx, tpy;
 

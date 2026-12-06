@@ -31,7 +31,7 @@ BOOL pifTimer_Start(PifTimer* p_owner, uint32_t target)
 
     if (p_owner->__event) {
     	p_owner->__event = FALSE;
-		if (p_owner->__evt_finish) (*p_owner->__evt_finish)(p_owner->__p_finish_issuer);
+		if (p_owner->__evt_finish) (*p_owner->__evt_finish)(p_owner->__p_finish_context);
     }
 
     // The tick handler passes over a stopped timer, so it cannot see the fields half written. On an
@@ -84,9 +84,9 @@ uint32_t pifTimer_Elapsed(PifTimer* p_owner)
 	else return p_owner->_target - p_owner->__current;
 }
 
-void pifTimer_AttachEvtFinish(PifTimer* p_owner, PifEvtTimerFinish evt_finish, PifIssuerP p_issuer, BOOL event_into_int)
+void pifTimer_AttachEvtFinish(PifTimer *p_owner, PifEvtTimerFinish evt_finish, PifContext *p_context, BOOL event_into_int)
 {
 	p_owner->__evt_finish = evt_finish;
-	p_owner->__p_finish_issuer = p_issuer;
+	p_owner->__p_finish_context = p_context;
 	p_owner->__event_into_int = event_into_int;
 }

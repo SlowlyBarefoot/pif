@@ -18,9 +18,9 @@ static void _changeGain(PifImuSensor* p_imu_sensor, PifQmc5883Rng gain)
 	}
 }
 
-BOOL pifQmc5883_Detect(PifI2cPort* p_i2c, void *p_client)
+BOOL pifQmc5883_Detect(PifI2cPort *p_i2c, PifContext *p_context)
 {
-	PifI2cDevice* p_device = pifI2cPort_TemporaryDevice(p_i2c, QMC5883_I2C_ADDR, p_client);
+	PifI2cDevice *p_device = pifI2cPort_TemporaryDevice(p_i2c, QMC5883_I2C_ADDR, p_context);
 	uint8_t chip_id, period;
 
 	// A soft reset puts every register back to its default, so the checks below see a known state.
@@ -36,7 +36,7 @@ BOOL pifQmc5883_Detect(PifI2cPort* p_i2c, void *p_client)
 	return period == 0x01;
 }
 
-BOOL pifQmc5883_Init(PifQmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifQmc5883_Init(PifQmc5883 *p_owner, PifId id, PifI2cPort *p_i2c, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifI2cDevice *p_device;
 
@@ -49,7 +49,7 @@ BOOL pifQmc5883_Init(PifQmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_c
 
 	memset(p_owner, 0, sizeof(PifQmc5883));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, QMC5883_I2C_ADDR, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, QMC5883_I2C_ADDR, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 
@@ -65,7 +65,7 @@ BOOL pifQmc5883_Init(PifQmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_c
 	p_imu_sensor->_measure |= IMU_MEASURE_MAGNETO;
 
 	p_imu_sensor->__mag_info.read = (PifImuSensorRead)pifQmc5883_ReadMag;
-	p_imu_sensor->__mag_info.p_issuer = p_owner;
+	p_imu_sensor->__mag_info.p_context = p_owner;
     return TRUE;
 
 fail:

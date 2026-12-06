@@ -55,7 +55,7 @@ static void _outputDigit(PifFnd* p_owner, uint8_t digit)
 
 static uint32_t _doTask(PifTask* p_task)
 {
-	pifFnd_ProcessScan(p_task->_p_client);
+	pifFnd_ProcessScan(p_task->_p_context);
 	return 0;
 }
 

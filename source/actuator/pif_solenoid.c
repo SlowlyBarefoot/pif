@@ -171,7 +171,7 @@ static void _processChannel(PifSolenoid* p_owner, uint8_t index, uint32_t now)
 
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifSolenoid* p_owner = (PifSolenoid*)p_task->_p_client;
+	PifSolenoid *p_owner = (PifSolenoid*)p_task->_p_context;
 	uint32_t now;
 	uint8_t i;
 

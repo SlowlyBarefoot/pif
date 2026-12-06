@@ -182,7 +182,7 @@ static void _wake(PifServo *p_owner)
 
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifServo *p_owner = (PifServo *)p_task->_p_client;
+	PifServo *p_owner = (PifServo *)p_task->_p_context;
 	BOOL moving = FALSE;
 	uint32_t now;
 	uint8_t i;

@@ -224,11 +224,11 @@ static BOOL _runToWait(PifMs5611* p_owner)
 /**
  * @fn _evtTimerFinish
  * @brief Carries the reading on from the conversion the timer was waiting out.
- * @param p_issuer Issuer pointer castable to PifMs5611.
+ * @param p_context Context castable to PifMs5611.
  */
-static void _evtTimerFinish(PifIssuerP p_issuer)
+static void _evtTimerFinish(PifContext *p_context)
 {
-	PifMs5611* p_owner = (PifMs5611*)p_issuer;
+	PifMs5611 *p_owner = (PifMs5611*)p_context;
 	float pressure;
 	float temperature;
 
@@ -258,7 +258,7 @@ static void _evtTimerFinish(PifIssuerP p_issuer)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifMs5611* p_owner = p_task->_p_client;
+	PifMs5611 *p_owner = p_task->_p_context;
 	uint16_t wait1ms;
 	uint16_t gap;
 	float pressure;
@@ -286,7 +286,7 @@ static uint32_t _doTask(PifTask* p_task)
 	return wait1ms ? wait1ms * 1000UL : MS5611_NEXT_STEP_US;
 }
 
-BOOL pifMs5611_Init(PifMs5611* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client)
+BOOL pifMs5611_Init(PifMs5611 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 	PifI2cDevice *p_device;
 
@@ -300,7 +300,7 @@ BOOL pifMs5611_Init(PifMs5611* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t add
 
 	memset(p_owner, 0, sizeof(PifMs5611));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

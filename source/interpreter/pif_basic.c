@@ -1145,7 +1145,7 @@ static void _readLine(PifBasic* p_owner)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifBasic* p_owner = (PifBasic*)p_task->_p_client;
+	PifBasic *p_owner = (PifBasic*)p_task->_p_context;
 	int code;
 	int cnt;
 

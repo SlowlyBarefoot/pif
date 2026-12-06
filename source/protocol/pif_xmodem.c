@@ -146,7 +146,7 @@ static void _txTimeout(PifXmodem* p_owner)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifXmodem* p_owner = (PifXmodem*)p_task->_p_client;
+	PifXmodem *p_owner = (PifXmodem*)p_task->_p_context;
 
 	if (!p_owner->__p_transport) return 0;
 
@@ -297,13 +297,13 @@ fail:
 
 /**
  * @brief Receive callback that dispatches ACK/NAK handling and packet parsing.
- * @param p_client Opaque client pointer resolved to the owning XMODEM instance.
+ * @param p_context Context castable to the owning XMODEM instance.
  * @param act_receive_data Callback used to fetch received bytes.
  * @return TRUE when input bytes were consumed or a state transition occurred; otherwise FALSE.
  */
-static BOOL _evtParsing(void* p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifXmodem* p_owner = (PifXmodem*)p_client;
+	PifXmodem *p_owner = (PifXmodem*)p_context;
 	uint8_t data, code;
     BOOL ret;
 
@@ -406,13 +406,13 @@ static uint16_t _sendControl(PifXmodem* p_owner, PifActTransportSend act_send_da
 
 /**
  * @brief Transmit callback that emits control bytes or packet payload data based on TX state.
- * @param p_client Opaque client pointer resolved to the owning XMODEM instance.
+ * @param p_context Context castable to the owning XMODEM instance.
  * @param act_send_data Callback used to transmit bytes.
  * @return Number of bytes transmitted during this callback invocation.
  */
-static uint16_t _evtSending(void* p_client, PifActTransportSend act_send_data)
+static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_data)
 {
-	PifXmodem* p_owner = (PifXmodem*)p_client;
+	PifXmodem *p_owner = (PifXmodem*)p_context;
 	uint16_t length = 0;
 
 	if (!pifTransport_GetFlowState(p_owner->__p_transport)) return 0;

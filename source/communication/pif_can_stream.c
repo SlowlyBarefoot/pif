@@ -89,7 +89,7 @@ static BOOL _parse(PifCanStream *p_owner)
 
 	// Bounded, in case a client reports progress without reading anything.
 	for (i = 0; i < 16 && !pifRingBuffer_IsEmpty(&p_owner->_rx_buffer); i++) {
-		if (!(*p_owner->__evt_parsing)(p_owner->__p_client, _actReceive)) break;
+		if (!(*p_owner->__evt_parsing)(p_owner->__p_context, _actReceive)) break;
 	}
 	return pifRingBuffer_IsEmpty(&p_owner->_rx_buffer);
 }
@@ -132,7 +132,7 @@ static uint32_t _evtCanSending(PifCanClient *p_client)
 
 	// What was written is counted rather than taken from the return value, which some clients leave 0.
 	p_owner->__tx_written = 0;
-	(*p_owner->__evt_sending)(p_owner->__p_client, _actSend);
+	(*p_owner->__evt_sending)(p_owner->__p_context, _actSend);
 	_flush(p_owner);
 	// A client that wrote something may have more, so it is asked again soon.
 	return p_owner->__tx_written ? 1 : 0;
@@ -140,7 +140,7 @@ static uint32_t _evtCanSending(PifCanClient *p_client)
 
 // A frame dropped for a full buffer comes after bytes the client has not read yet, so the stream cannot say
 // where the gap is and does not call evt_abort_rx.
-static void _evtAttachClient(PifTransport *p_transport, void *p_client, PifEvtTransportParsing evt_parsing,
+static void _evtAttachClient(PifTransport *p_transport, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 		PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx)
 {
 	PifCanStream *p_owner = (PifCanStream *)p_transport;
@@ -149,7 +149,7 @@ static void _evtAttachClient(PifTransport *p_transport, void *p_client, PifEvtTr
 
 	pifRingBuffer_Empty(&p_owner->_rx_buffer);
 	p_owner->__tx_frame.length = 0;
-	p_owner->__p_client = p_client;
+	p_owner->__p_context = p_context;
 	p_owner->__evt_parsing = evt_parsing;
 	p_owner->__evt_sending = evt_sending;
 	pifCan_TriggerTx(p_owner->_p_can);
@@ -161,7 +161,7 @@ static void _evtDetachClient(PifTransport *p_transport)
 
 	p_owner->__evt_parsing = NULL;
 	p_owner->__evt_sending = NULL;
-	p_owner->__p_client = NULL;
+	p_owner->__p_context = NULL;
 	pifRingBuffer_Empty(&p_owner->_rx_buffer);
 	p_owner->__tx_frame.length = 0;
 }

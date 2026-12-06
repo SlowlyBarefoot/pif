@@ -44,9 +44,9 @@ static int32_t _actAcquire(PifSensor* p_owner)
     return s_sample;
 }
 
-static void _evtChange(PifSensor* p_owner, SWITCH state, PifSensorValueP p_value, PifIssuerP p_issuer)
+static void _evtChange(PifSensor *p_owner, SWITCH state, PifSensorValueP p_value, PifContext *p_context)
 {
-    (void)p_issuer;
+    (void)p_context;
     s_events++;
     s_p_sensor = p_owner;
     s_event_state = state;
@@ -55,10 +55,10 @@ static void _evtChange(PifSensor* p_owner, SWITCH state, PifSensorValueP p_value
     if (p_value) s_event_level = *(int32_t*)p_value;
 }
 
-static void _evtTemperature(PifSensor* p_owner, SWITCH state, PifSensorValueP p_value, PifIssuerP p_issuer)
+static void _evtTemperature(PifSensor *p_owner, SWITCH state, PifSensorValueP p_value, PifContext *p_context)
 {
     (void)p_owner;
-    (void)p_issuer;
+    (void)p_context;
     s_events++;
     s_event_state = state;
     s_event_temperature = *(double*)p_value;
@@ -317,7 +317,7 @@ static void testMax31855Threshold(void)
     CHECK(pifMax31855_Init(&sensor, PIF_ID_AUTO, &s_port, NULL));
     pifSensor_AttachEvtChange(&sensor.parent, _evtTemperature, NULL);
     memset(&task, 0, sizeof(task));
-    task._p_client = &sensor;
+    task._p_context = &sensor;
 
     s_quarter = -40;					// -10 degree
     CHECK(pifMax31855_Measure(&sensor, &temperature, NULL) && temperature == -10.0);

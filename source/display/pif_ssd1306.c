@@ -154,7 +154,7 @@ static void _drawFillRect(PifGraphics *p_parent, uint16_t x1, uint16_t y1, uint1
 	}
 }
 
-BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, void *p_client,
+BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, PifContext *p_context,
 		PifSsd1306Chip chip, uint8_t width, uint8_t height)
 {
 	PifI2cDevice *p_device;
@@ -185,7 +185,7 @@ BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t 
 		goto fail;
 	}
 
-	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_client);
+	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_context);
 	if (!p_device) goto fail;
 	p_owner->_p_device = &p_device->parent;
 

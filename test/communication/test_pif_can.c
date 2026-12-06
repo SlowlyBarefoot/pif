@@ -130,7 +130,7 @@ static BOOL _setUp(uint32_t data_bitrate, uint16_t rx_count, uint16_t tx_count)
     s_can.act_send_frame = _actSendFrame;
     s_can.evt_receive = _evtReceive;
     s_can.evt_bus_state = _evtBusState;
-    s_task._p_client = &s_can;
+    s_task._p_context = &s_can;
 
     s_refuse = 0;
     s_sent_count = 0;

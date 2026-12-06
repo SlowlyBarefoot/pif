@@ -35,17 +35,19 @@ typedef uint16_t (*PifActTransportSend)(PifTransport *p_transport, uint8_t *p_da
  *
  * Returns TRUE while it took bytes, so the transport keeps polling soon.
  */
-typedef BOOL (*PifEvtTransportParsing)(void *p_client, PifActTransportReceive act_receive);
+typedef BOOL (*PifEvtTransportParsing)(PifContext *p_context, PifActTransportReceive act_receive);
+
 /**
  * @brief Lets the client queue bytes to send with act_send.
  *
  * Returns the time in microseconds after which it is to be called again, or 0 for no need.
  */
-typedef uint16_t (*PifEvtTransportSending)(void *p_client, PifActTransportSend act_send);
+typedef uint16_t (*PifEvtTransportSending)(PifContext *p_context, PifActTransportSend act_send);
+
 /**
  * @brief Tells the client that received bytes were dropped, so it starts its frame over.
  */
-typedef void (*PifEvtTransportAbortRx)(void *p_client);
+typedef void (*PifEvtTransportAbortRx)(PifContext *p_context);
 
 /**
  * @class StPifTransportOps
@@ -54,8 +56,8 @@ typedef void (*PifEvtTransportAbortRx)(void *p_client);
  */
 typedef struct StPifTransportOps
 {
-	/// Makes p_client the only client. Required.
-	void (*attach_client)(PifTransport *p_transport, void *p_client, PifEvtTransportParsing evt_parsing,
+	/// Makes p_context the only client. Required.
+	void (*attach_client)(PifTransport *p_transport, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 			PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx);
 	void (*detach_client)(PifTransport *p_transport);	///< Removes the client. Required.
 	void (*trigger_send)(PifTransport *p_transport);	///< Calls evt_sending soon. See pifTransport_TriggerSend().
@@ -92,16 +94,16 @@ extern "C" {
 void pifTransport_Init(PifTransport *p_owner, const PifTransportOps *p_ops);
 
 /**
- * @brief Makes p_client the only client of the transport. A client attached before is replaced.
+ * @brief Makes p_context the only client of the transport. A client attached before is replaced.
  * @param p_owner Pointer to the transport.
- * @param p_client Pointer passed back to both events.
+ * @param p_context Pointer passed back to both events.
  * @param evt_parsing Called to read the bytes that arrived.
  * @param evt_sending Called to write bytes when the transport can take them.
  * @param evt_abort_rx Optional. Called when received bytes were lost, so the frame being parsed is broken.
  *        The bytes it has not read yet are gone too by then. A transport that never loses bytes this way
  *        does not call it.
  */
-void pifTransport_AttachClient(PifTransport *p_owner, void *p_client, PifEvtTransportParsing evt_parsing,
+void pifTransport_AttachClient(PifTransport *p_owner, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 		PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx);
 
 /**

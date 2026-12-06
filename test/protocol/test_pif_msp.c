@@ -26,20 +26,20 @@ static uint8_t s_payload[300];
 static int s_other;
 
 
-static void _evtReceive(PifMsp *p_owner, PifMspPacket *p_packet, PifIssuerP p_issuer)
+static void _evtReceive(PifMsp *p_owner, PifMspPacket *p_packet, PifContext *p_context)
 {
     (void)p_owner;
-    (void)p_issuer;
+    (void)p_context;
     s_received++;
     s_packet = *p_packet;
     pifMsp_ReadData(p_packet, s_payload, p_packet->data_count);
 }
 
-static void _evtOther(PifMsp *p_owner, uint8_t data, PifIssuerP p_issuer)
+static void _evtOther(PifMsp *p_owner, uint8_t data, PifContext *p_context)
 {
     (void)p_owner;
     (void)data;
-    (void)p_issuer;
+    (void)p_context;
     s_other++;
 }
 

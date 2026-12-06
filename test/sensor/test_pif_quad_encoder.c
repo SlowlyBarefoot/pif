@@ -32,9 +32,9 @@ static uint32_t _timer1us(void)
     return s_now;
 }
 
-static void _evtStep(int8_t direction, PifIssuerP p_issuer)
+static void _evtStep(int8_t direction, PifContext *p_context)
 {
-    (void)p_issuer;
+    (void)p_context;
     s_step_events++;
     s_last_direction = direction;
 }

@@ -92,7 +92,7 @@ BOOL pifGpio_WriteCell(PifGpio* p_owner, uint8_t index, SWITCH state)
 
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifGpio* p_owner = p_task->_p_client;
+	PifGpio *p_owner = p_task->_p_context;
 	PifGpioState state, changed;
 	int i;
 

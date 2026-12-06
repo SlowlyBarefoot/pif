@@ -133,10 +133,10 @@ void pifSpiPort_Clear(PifSpiPort* p_owner);
  * @brief Registers a persistent SPI slave device on the port.
  * @param p_owner Pointer to the port that will own the device.
  * @param id Logical ID assigned to the new device.
- * @param p_client User-defined client pointer associated with the device.
+ * @param p_context Context associated with the device.
  * @return Pointer to the created device, or `NULL` on failure.
  */
-PifSpiDevice* pifSpiPort_AddDevice(PifSpiPort* p_owner, PifId id, void *p_client);
+PifSpiDevice *pifSpiPort_AddDevice(PifSpiPort *p_owner, PifId id, PifContext *p_context);
 
 /**
  * @brief Unregisters a device from the port.
@@ -151,11 +151,11 @@ BOOL pifSpiPort_RemoveDevice(PifSpiPort* p_owner, PifSpiDevice* p_device);
  * @brief Creates a temporary device descriptor for one-off SPI transactions. Every call returns
  *        the same descriptor, set up anew, so it is only good until the next call.
  * @param p_owner Pointer to the port that performs the transaction.
- * @param p_client User-defined client pointer associated with the temporary device.
+ * @param p_context Context associated with the temporary device.
  * @return Pointer to the temporary device descriptor, or `NULL` with pif_error set to
  *         E_INVALID_STATE while a background transfer made with it still holds the port.
  */
-PifSpiDevice* pifSpiPort_TemporaryDevice(PifSpiPort* p_owner, void *p_client);
+PifSpiDevice *pifSpiPort_TemporaryDevice(PifSpiPort *p_owner, PifContext *p_context);
 
 /**
  * @brief Performs a full-duplex SPI transfer with act_transfer, under one chip select, so it is

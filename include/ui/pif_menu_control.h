@@ -119,7 +119,7 @@ typedef enum EnPifMenuControlWhy
  * @brief Draws one item and does what it is for.
  *
  * The same function may serve several items, which is what keeps a table of two dozen screens down to a
- * handful of functions: index says which item, and p_owner->p_client is the application's.
+ * handful of functions: index says which item, and p_owner->p_context is the application's.
  *
  *     static void _item(PifMenuControl *p_menu, uint8_t index, PifMenuControlWhy why)
  *     {
@@ -177,7 +177,7 @@ typedef struct StPifMenuControlItem
 struct StPifMenuControl
 {
 	// Public Member Variable
-	void *p_client;						///< The application's, for the item functions to find it again
+	PifContext *p_context;				///< The application's, for the item functions to find it again
 
 	// Read-only Member Variable
 	PifId _id;							///< Instance ID

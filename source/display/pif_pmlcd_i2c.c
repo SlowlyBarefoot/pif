@@ -88,7 +88,7 @@ static BOOL _send(PifPmlcdI2c* p_owner, uint8_t value, uint8_t mode)
 	return TRUE;
 }
 
-BOOL pifPmlcdI2c_Init(PifPmlcdI2c* p_owner, PifId id, PifI2cPort* p_port, uint8_t addr, void *p_client)
+BOOL pifPmlcdI2c_Init(PifPmlcdI2c *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, PifContext *p_context)
 {
 	PifI2cDevice *p_device;
 
@@ -101,7 +101,7 @@ BOOL pifPmlcdI2c_Init(PifPmlcdI2c* p_owner, PifId id, PifI2cPort* p_port, uint8_
 
 	if (id == PIF_ID_AUTO) id = pif_id++;
 	p_owner->_id = id;
-	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_client);
+	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_context);
 	if (!p_device) goto fail;
 	p_owner->_p_device = &p_device->parent;
 

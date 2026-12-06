@@ -49,12 +49,12 @@ static uint32_t _presentMv(PifBattery* p_owner)
 /**
  * @fn _doTask
  * @brief Updates the monitor.
- * @param p_task Task whose client is the instance.
+ * @param p_task Task whose context is the instance.
  * @return 0, as the period is fixed.
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	pifBattery_Update((PifBattery*)p_task->_p_client);
+	pifBattery_Update((PifBattery*)p_task->_p_context);
 	return 0;
 }
 

@@ -2,12 +2,12 @@
 #include "sensor/imu/pif_bmi270_spi.h"
 
 
-BOOL pifBmi270Spi_Detect(PifSpiPort *p_spi, void *p_client)
+BOOL pifBmi270Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 {
 	uint8_t data[2];
 	PifSpiDevice *p_device;
 
-    p_device = pifSpiPort_TemporaryDevice(p_spi, p_client);
+    p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
 
 	// The chip listens on I2C until the rising edge of CSB at the end of a read switches it to
 	// SPI, so what this first read returns is not to be trusted.
@@ -17,7 +17,7 @@ BOOL pifBmi270Spi_Detect(PifSpiPort *p_spi, void *p_client)
 	return TRUE;
 }
 
-BOOL pifBmi270Spi_Init(PifBmi270 *p_owner, PifId id, PifSpiPort *p_spi, void *p_client, PifImuSensor *p_imu_sensor)
+BOOL pifBmi270Spi_Init(PifBmi270 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifSpiDevice *p_device;
 
@@ -28,7 +28,7 @@ BOOL pifBmi270Spi_Init(PifBmi270 *p_owner, PifId id, PifSpiPort *p_spi, void *p_
 
 	memset(p_owner, 0, sizeof(PifBmi270));
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 	p_owner->__dummy_read = TRUE;

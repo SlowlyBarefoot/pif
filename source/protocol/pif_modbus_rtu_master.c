@@ -141,13 +141,13 @@ fail:
 
 /**
  * @brief Driver callback that consumes received bytes and dispatches parsed events.
- * @param p_client Opaque client pointer provided by the communication driver callback.
+ * @param p_context Context the transport hands back.
  * @param act_receive_data Callback used to pull incoming bytes from the underlying driver.
  * @return TRUE when the callback handled data; otherwise FALSE.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifModbusRtuMaster *p_owner = (PifModbusRtuMaster *)p_client;
+	PifModbusRtuMaster *p_owner = (PifModbusRtuMaster *)p_context;
 	uint8_t data;
 
 	// A response that comes in after the timeout is not taken, even before Check() notices it.
@@ -188,13 +188,13 @@ static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
 
 /**
  * @brief Driver callback that emits pending transmit bytes from the protocol state machine.
- * @param p_client Opaque client pointer provided by the communication driver callback.
+ * @param p_context Context the transport hands back.
  * @param act_send_data Callback used to push outgoing bytes to the underlying driver.
  * @return Number of bytes transmitted during this callback invocation.
  */
-static uint16_t _evtSending(void *p_client, PifActTransportSend act_send_data)
+static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_data)
 {
-	PifModbusRtuMaster *p_owner = (PifModbusRtuMaster *)p_client;
+	PifModbusRtuMaster *p_owner = (PifModbusRtuMaster *)p_context;
 	uint16_t length, period = 0;
 
 	_checkTimeout(p_owner);

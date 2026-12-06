@@ -41,9 +41,9 @@ typedef BOOL (*PifActRtcWrite)(PifRtc *p_owner, const PifDateTime *p_datetime);
  * @param p_owner Pointer to the owner instance.
  * @param diff Chip minus pif_datetime before the correction, in seconds. 1 is the usual alignment to the tick of
  *             the chip; a larger value shows a drift or a pif_datetime set apart from the chip.
- * @param p_issuer Pointer given to pifRtc_StartSync().
+ * @param p_context Pointer given to pifRtc_StartSync().
  */
-typedef void (*PifEvtRtcSync)(PifRtc *p_owner, int32_t diff, PifIssuerP p_issuer);
+typedef void (*PifEvtRtcSync)(PifRtc *p_owner, int32_t diff, PifContext *p_context);
 
 /**
  * @class StPifRtc
@@ -58,7 +58,7 @@ struct StPifRtc
 	PifTask *_p_task;				///< Sync task, or NULL
 
 	// Private Member Variable
-	PifIssuerP __p_issuer;
+	PifContext *__p_context;
 
 	// Private Action Function
 	PifActRtcRead __act_read;
@@ -122,11 +122,11 @@ BOOL pifRtc_LoadDateTime(PifRtc *p_owner);
  * @param p_owner Pointer to the owner instance.
  * @param period1sec Period in seconds, 1 to PIF_RTC_MAX_SYNC_PERIOD.
  * @param evt_sync Gets each correction. May be NULL.
- * @param p_issuer Pointer handed to evt_sync.
+ * @param p_context Pointer handed to evt_sync.
  * @param name Name of the task. If NULL, "RTC" is used.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifRtc_StartSync(PifRtc *p_owner, uint16_t period1sec, PifEvtRtcSync evt_sync, PifIssuerP p_issuer,
+BOOL pifRtc_StartSync(PifRtc *p_owner, uint16_t period1sec, PifEvtRtcSync evt_sync, PifContext *p_context,
 	const char *name);
 
 /**

@@ -67,7 +67,7 @@ static void _log(const char* p_text)
     s_len += sprintf(s_log + s_len, "%s%s", s_len ? " " : "", p_text);
 }
 
-static void _evtKeyPressed(PifIssuerP p_issuer, char ch)
+static void _evtKeyPressed(PifContext *p_context, char ch)
 {
     char text[24];
 
@@ -75,7 +75,7 @@ static void _evtKeyPressed(PifIssuerP p_issuer, char ch)
     _log(text);
 }
 
-static void _evtKeyRepeated(PifIssuerP p_issuer, char ch, uint16_t count)
+static void _evtKeyRepeated(PifContext *p_context, char ch, uint16_t count)
 {
     char text[24];
 

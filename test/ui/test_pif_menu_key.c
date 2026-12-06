@@ -53,7 +53,7 @@ static void _setUp(const char* p_keymap)
     _clearLog();
 }
 
-// What a source does: it has the hook and the issuer, and nothing else of the reader.
+// What a source does: it has the hook and the context, and nothing else of the reader.
 static void _press(PifMenuKey* p_owner, char ch)
 {
     PifKeyHook* p_hook = pifMenuKey_KeyHook(p_owner);
@@ -146,7 +146,7 @@ static void _testHook(void)
     CHECK(s_menu_key._key_hook.evt_repeated != NULL);
 }
 
-// Two menu keys, each with its own sources, sorted out by the issuer alone.
+// Two menu keys, each with its own sources, sorted out by the context alone.
 static void _testTwoInstances(void)
 {
     static PifMenuKey s_other;

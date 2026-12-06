@@ -9,7 +9,7 @@ static const uint8_t c_mpu6000_product_id[] = {
 	0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A		// MPU-6000 rev C4, C5, D6, D7, D8, D9, D10
 };
 
-BOOL pifMpu60x0Spi_Detect(PifSpiPort* p_spi, void *p_client)
+BOOL pifMpu60x0Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 {
 #ifndef PIF_NO_LOG	
 	const char ident[] = "MPU6000 Ident: ";
@@ -18,7 +18,7 @@ BOOL pifMpu60x0Spi_Detect(PifSpiPort* p_spi, void *p_client)
 	size_t i;
 	PifSpiDevice* p_device;
 
-    p_device = pifSpiPort_TemporaryDevice(p_spi, p_client);
+    p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, MPU60X0_REG_WHO_AM_I, &data)) return FALSE;
 	if (data != MPU60X0_WHO_AM_I_CONST) return FALSE;
@@ -35,7 +35,7 @@ BOOL pifMpu60x0Spi_Detect(PifSpiPort* p_spi, void *p_client)
 	return FALSE;
 }
 
-BOOL pifMpu60x0Spi_Init(PifMpu60x0* p_owner, PifId id, PifSpiPort* p_spi, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifMpu60x0Spi_Init(PifMpu60x0 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifSpiDevice *p_device;
 
@@ -46,7 +46,7 @@ BOOL pifMpu60x0Spi_Init(PifMpu60x0* p_owner, PifId id, PifSpiPort* p_spi, void *
 
 	memset(p_owner, 0, sizeof(PifMpu60x0));
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

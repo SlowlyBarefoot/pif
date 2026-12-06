@@ -4,17 +4,17 @@
 #include <string.h>
 
 
-// What a source attached to the hook calls. The instance is p_issuer, which the source was given when the
+// What a source attached to the hook calls. The instance is p_context, which the source was given when the
 // hook was attached to it, so one pair of handlers serves every menu key a product has.
 
-static void _evtKeyPressed(PifIssuerP p_issuer, char ch)
+static void _evtKeyPressed(PifContext *p_context, char ch)
 {
-	pifMenuKey_sigKey((PifMenuKey *)p_issuer, ch, 0);
+	pifMenuKey_sigKey((PifMenuKey *)p_context, ch, 0);
 }
 
-static void _evtKeyRepeated(PifIssuerP p_issuer, char ch, uint16_t count)
+static void _evtKeyRepeated(PifContext *p_context, char ch, uint16_t count)
 {
-	pifMenuKey_sigKey((PifMenuKey *)p_issuer, ch, count);
+	pifMenuKey_sigKey((PifMenuKey *)p_context, ch, count);
 }
 
 BOOL pifMenuKey_Init(PifMenuKey *p_owner, PifId id, const char *p_keymap)

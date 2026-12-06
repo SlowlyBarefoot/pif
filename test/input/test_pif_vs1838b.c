@@ -395,14 +395,14 @@ static char s_hook_char;
 static uint32_t s_press_ms;
 static uint32_t s_first_repeat_ms;
 
-static void _hookPressed(PifIssuerP p_issuer, char ch)
+static void _hookPressed(PifContext *p_context, char ch)
 {
     s_hook_presses++;
     s_hook_char = ch;
     s_press_ms = pif_cumulative_timer1ms;
 }
 
-static void _hookRepeated(PifIssuerP p_issuer, char ch, uint16_t count)
+static void _hookRepeated(PifContext *p_context, char ch, uint16_t count)
 {
     s_hook_repeats++;
     s_hook_char = ch;

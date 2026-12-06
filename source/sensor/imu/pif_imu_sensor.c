@@ -54,7 +54,7 @@ static void _orient(PifImuSensor* p_owner, const float* p_in, float* p_out, PifI
 /**
  * @fn _readSensor
  * @brief Reads one sample from a sensor callback as floats.
- * @param p_info Sensor callback and issuer.
+ * @param p_info Sensor callback and context.
  * @param p_out Destination, AXIS_COUNT values.
  * @return TRUE on success, FALSE on failure.
  */
@@ -63,7 +63,7 @@ static BOOL _readSensor(PifImuSensorInfo* p_info, float* p_out)
 	int16_t data[AXIS_COUNT];
 	int i;
 
-	if (!(*p_info->read)(p_info->p_issuer, data)) return FALSE;
+	if (!(*p_info->read)(p_info->p_context, data)) return FALSE;
 	for (i = 0; i < AXIS_COUNT; i++) p_out[i] = data[i];
 	return TRUE;
 }

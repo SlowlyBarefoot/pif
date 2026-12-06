@@ -2,19 +2,19 @@
 #include "sensor/baro/pif_bmp280_i2c.h"
 
 
-BOOL pifBmp280I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
+BOOL pifBmp280I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 	uint8_t data;
 	PifI2cDevice* p_device;
 
-    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_client);
+    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, BMP280_REG_ID, &data)) return FALSE;
 	if (data != BMP280_WHO_AM_I_CONST) return FALSE;
 	return TRUE;
 }
 
-BOOL pifBmp280I2c_Init(PifBmp280* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client)
+BOOL pifBmp280I2c_Init(PifBmp280 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 	PifI2cDevice *p_device;
 
@@ -25,7 +25,7 @@ BOOL pifBmp280I2c_Init(PifBmp280* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t 
 
 	memset(p_owner, 0, sizeof(PifBmp280));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

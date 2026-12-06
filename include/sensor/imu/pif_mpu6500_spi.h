@@ -17,10 +17,10 @@ extern "C" {
 /**
  * @brief Tells whether a MPU-6500 answers on the port, by reading its ID register through a temporary device.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu6500Spi_Detect(PifSpiPort* p_spi, void *p_client);
+BOOL pifMpu6500Spi_Detect(PifSpiPort *p_spi, PifContext *p_context);
 
 /**
  * @brief Adds the MPU-6500 to the SPI port and sets it up. The chip is reset first, with
@@ -30,11 +30,11 @@ BOOL pifMpu6500Spi_Detect(PifSpiPort* p_spi, void *p_client);
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param p_imu_sensor IMU sensor the driver registers its sensors with.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMpu6500Spi_Init(PifMpu6500* p_owner, PifId id, PifSpiPort* p_spi, void *p_client, PifImuSensor* p_imu_sensor);
+BOOL pifMpu6500Spi_Init(PifMpu6500 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor);
 
 /**
  * @brief Removes the device of the sensor from the port.

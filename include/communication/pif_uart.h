@@ -111,25 +111,29 @@ typedef struct StPifUart PifUart;
  * Returns FALSE when the hardware cannot take it.
  */
 typedef BOOL (*PifActUartSetBaudrate)(PifUart* p_uart, uint32_t baudrate);
+
 /**
  * @brief Takes up to size received bytes from the hardware into p_data.
  *
  * Returns the number of bytes taken.
  */
 typedef uint16_t (*PifActUartReceiveData)(PifUart* p_uart, uint8_t* p_data, uint16_t size);
+
 /**
  * @brief Gives up to size bytes from p_data to the hardware.
  *
  * Returns the number of bytes the hardware took.
  */
 typedef uint16_t (*PifActUartSendData)(PifUart* p_uart, uint8_t* p_data, uint16_t size);
-/**
+
+ /**
  * @brief Starts a transfer of the TX buffer by interrupts or DMA.
  *
  * The hardware then takes the bytes with pifUart_GetTxByte() or pifUart_StartGetTxData(). Returns FALSE when it
  * could not start.
  */
 typedef BOOL (*PifActUartStartTransfer)(PifUart* p_uart);
+
 /**
  * @brief Gets how full a hardware buffer is, in percent.
  */
@@ -147,10 +151,11 @@ typedef void (*PifActUartDirection)(PifUartDirection direction);
  * @brief Tells the other side to stop (OFF) or to go on (ON) sending, by RTS or Xon/Xoff.
  */
 typedef void (*PifActUartDeviceFlowState)(PifUart* p_uart, SWITCH state);
+
 /**
  * @brief Tells the client that the other side lets this side send (ON) or not (OFF).
  */
-typedef void (*PifEvtUartHostFlowState)(void* p_client, SWITCH state);
+typedef void (*PifEvtUartHostFlowState)(PifContext *p_context, SWITCH state);
 #endif
 
 #ifdef PIF_USE_COMM_TAP
@@ -202,7 +207,7 @@ struct StPifUart
 	/// pifUart_PutRxData() or act_receive_data. Sent bytes where they leave: pifUart_GetTxByte(),
 	/// pifUart_EndGetTxData() or act_send_data. May be NULL.
 	PifEvtUartTap evt_tap;
-	PifIssuerP p_tap_issuer;			///< For the owner of evt_tap
+	PifContext *p_tap_context;			///< For the owner of evt_tap
 #endif
 
 	// Read-only Member Variable
@@ -225,7 +230,7 @@ struct StPifUart
 #endif
 
 	// Private Member Variable
-    void* __p_client;
+    PifContext *__p_context;
     volatile PifUartTxState __tx_state;
     volatile PifUartRxState __rx_state;
     BOOL __rx_taken;							///< Bytes were read in the current run of the RX task

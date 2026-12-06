@@ -26,7 +26,7 @@ typedef struct StPifMax31855 PifMax31855;
 /**
  * @brief Gets each temperature measured, in degree Celsius.
  */
-typedef void (*PifEvtMax31855Measure)(PifMax31855* p_owner, double temperature, PifIssuerP p_issuer);
+typedef void (*PifEvtMax31855Measure)(PifMax31855 *p_owner, double temperature, PifContext *p_context);
 
 
 #ifdef COLLECT_SIGNAL_MAX31855
@@ -66,10 +66,10 @@ struct StPifMax31855
 
 	// Private Member Variable
     PifNoiseFilter* __p_filter;
-	int32_t __low_threshold;			///< In 0.25 degree units, rounded up
+	int32_t __low_threshold;		///< In 0.25 degree units, rounded up
 	int32_t __high_threshold;
 	BOOL __threshold_set;
-    PifIssuerP __p_issuer;
+    PifContext *__p_context;
 
 #ifdef COLLECT_SIGNAL_MAX31855
     PifCollectSignalChannel __cs[M3_CSF_COUNT];
@@ -89,10 +89,10 @@ extern "C" {
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_port SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMax31855_Init(PifMax31855* p_owner, PifId id, PifSpiPort* p_port, void *p_client);
+BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context);
 
 /**
  * @brief Stops the measurement and removes the device from the port.
@@ -125,12 +125,12 @@ BOOL pifMax31855_Measure(PifMax31855* p_owner, double* p_temperature, double* p_
  * @param p_owner Pointer to the owner instance.
  * @param period1ms Task period in units of 1 ms.
  * @param evt_measure Gets each temperature. May be NULL.
- * @param p_issuer Pointer handed to evt_measure.
+ * @param p_context Pointer handed to evt_measure.
  * @param name Name of the task. If NULL, "MAX31855" is used.
  * @return TRUE on success, FALSE on failure.
  */
 BOOL pifMax31855_StartMeasurement(PifMax31855* p_owner, uint16_t period1ms,
-	PifEvtMax31855Measure evt_measure, PifIssuerP p_issuer, const char *name);
+	PifEvtMax31855Measure evt_measure, PifContext *p_context, const char *name);
 
 /**
  * @brief Removes the measurement task.

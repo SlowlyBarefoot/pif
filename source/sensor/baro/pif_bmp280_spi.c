@@ -14,7 +14,7 @@ BOOL pifBmp280Spi_Detect(PifSpiPort* p_spi)
 	return TRUE;
 }
 
-BOOL pifBmp280Spi_Init(PifBmp280* p_owner, PifId id, PifSpiPort* p_spi, void *p_client)
+BOOL pifBmp280Spi_Init(PifBmp280 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context)
 {
 	PifSpiDevice *p_device;
 
@@ -25,7 +25,7 @@ BOOL pifBmp280Spi_Init(PifBmp280* p_owner, PifId id, PifSpiPort* p_spi, void *p_
 
 	memset(p_owner, 0, sizeof(PifBmp280));
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

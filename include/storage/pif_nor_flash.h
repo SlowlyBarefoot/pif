@@ -90,7 +90,7 @@ extern "C" {
  * @param p_owner Pointer to the flash instance.
  * @param id Object id, or `PIF_ID_AUTO` to allocate automatically.
  * @param p_port SPI port the device is on.
- * @param p_client Client pointer passed to the SPI device, such as its chip select.
+ * @param p_context Context passed to the SPI device, such as its chip select.
  * @param capacity Size of the device in bytes, or 0 to take it from the third byte of the JEDEC
  *        ID, as 2 to the power of it, which is how most devices give it. A capacity above 16MB is
  *        cut to 16MB.
@@ -98,7 +98,7 @@ extern "C" {
  *         answers, or E_WRONG_DATA when the capacity is to be taken from an ID that does not give
  *         it in that way.
  */
-BOOL pifNorFlash_Init(PifNorFlash* p_owner, PifId id, PifSpiPort* p_port, void* p_client, uint32_t capacity);
+BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context, uint32_t capacity);
 
 /**
  * @brief Removes the device from its port.

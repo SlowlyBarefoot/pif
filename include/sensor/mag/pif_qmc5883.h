@@ -155,21 +155,21 @@ extern "C" {
  * @brief Checks for a QMC5883L at QMC5883_I2C_ADDR: soft-resets it, checks the chip ID
  *        and writes and reads back the SET/RESET period register. Blocks for 20 ms.
  * @param p_i2c I2C port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifQmc5883_Detect(PifI2cPort* p_i2c, void *p_client);
+BOOL pifQmc5883_Detect(PifI2cPort *p_i2c, PifContext *p_context);
 
 /**
  * @brief Adds the QMC5883L to the I2C port and registers it as the magnetometer of an IMU sensor.
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_i2c I2C port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param p_imu_sensor IMU sensor the driver registers its sensors with.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifQmc5883_Init(PifQmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_client, PifImuSensor* p_imu_sensor);
+BOOL pifQmc5883_Init(PifQmc5883 *p_owner, PifId id, PifI2cPort *p_i2c, PifContext *p_context, PifImuSensor *p_imu_sensor);
 
 /**
  * @brief Removes the device of the sensor from the port.

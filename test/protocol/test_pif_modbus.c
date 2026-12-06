@@ -115,22 +115,22 @@ static uint16_t _receiveS(PifTransport *p_transport, uint8_t *p_data, uint16_t s
 
 static void _sendingM(void)
 {
-    (*s_uart_m.__evt_sending)(s_uart_m.__p_client, _sendM);
+    (*s_uart_m.__evt_sending)(s_uart_m.__p_context, _sendM);
 }
 
 static void _sendingS(void)
 {
-    (*s_uart_s.__evt_sending)(s_uart_s.__p_client, _sendS);
+    (*s_uart_s.__evt_sending)(s_uart_s.__p_context, _sendS);
 }
 
 static void _parsingM(void)
 {
-    (*s_uart_m.__evt_parsing)(s_uart_m.__p_client, _receiveM);
+    (*s_uart_m.__evt_parsing)(s_uart_m.__p_context, _receiveM);
 }
 
 static void _parsingS(void)
 {
-    (*s_uart_s.__evt_parsing)(s_uart_s.__p_client, _receiveS);
+    (*s_uart_s.__evt_parsing)(s_uart_s.__p_context, _receiveS);
 }
 
 

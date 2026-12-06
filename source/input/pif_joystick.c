@@ -50,12 +50,12 @@ static int8_t _axisDirection(int16_t position, int8_t prev)
 
 /**
  * @brief Periodic joystick task.
- * @param p_task Task context that contains a `PifJoystick` client pointer.
+ * @param p_task Task whose context is the `PifJoystick`.
  * @return Always returns `0` to keep the periodic task active.
  */
 static uint32_t _doTask(PifTask *p_task)
 {
-	pifJoystick_Process(p_task->_p_client);
+	pifJoystick_Process(p_task->_p_context);
 	return 0;
 }
 
@@ -107,7 +107,7 @@ static void _keyDirection(PifJoystick *p_owner, uint8_t added, uint8_t direction
 		ch = _dirChar(p_owner, i);
 		_hold(p_owner, ch);
 		if (ch && p_owner->__p_key_hook->evt_pressed) {
-			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_issuer, ch);
+			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_context, ch);
 		}
 		return;
 	}
@@ -128,7 +128,7 @@ static void _keyRepeat(PifJoystick *p_owner)
 
 	if (p_owner->__repeat < 0xFFFF) p_owner->__repeat++;
 	else p_owner->__held_time += p_owner->_repeat_period1ms;	// the count has stopped: keep the pace by hand
-	(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_issuer, p_owner->__held, p_owner->__repeat);
+	(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_context, p_owner->__held, p_owner->__repeat);
 }
 
 #endif	// PIF_USE_JOYSTICK_KEY_HOOK
@@ -252,7 +252,7 @@ BOOL pifJoystick_AttachFilter(PifJoystick *p_owner, PifNoiseFilter *p_filter_x, 
 
 #ifdef PIF_USE_JOYSTICK_KEY_HOOK
 
-BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifContext *p_context,
 		const char *p_keymap)
 {
 	size_t size;
@@ -268,7 +268,7 @@ BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, Pif
 	if (size > 4) size = 4;
 
 	p_owner->__p_key_hook = p_key_hook;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 	p_owner->__p_keymap = p_keymap;
 	p_owner->__keymap_size = (uint8_t)size;
 	_hold(p_owner, 0);

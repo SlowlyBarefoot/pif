@@ -2,19 +2,19 @@
 #include "sensor/imu/pif_bmi270_i2c.h"
 
 
-BOOL pifBmi270I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, void *p_client)
+BOOL pifBmi270I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 	uint8_t data;
 	PifI2cDevice *p_device;
 
-    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_client);
+    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, BMI270_REG_CHIP_ID, &data)) return FALSE;
 	if (data != BMI270_WHO_AM_I_CONST) return FALSE;
 	return TRUE;
 }
 
-BOOL pifBmi270I2c_Init(PifBmi270 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, void *p_client, PifImuSensor *p_imu_sensor)
+BOOL pifBmi270I2c_Init(PifBmi270 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifI2cDevice *p_device;
 
@@ -25,7 +25,7 @@ BOOL pifBmi270I2c_Init(PifBmi270 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t 
 
 	memset(p_owner, 0, sizeof(PifBmi270));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

@@ -18,7 +18,7 @@ static BOOL _changeFsSel(PifImuSensor* p_imu_sensor, PifMpu30x0FsSel fs_sel)
 	return TRUE;
 }
 
-BOOL pifMpu30x0_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
+BOOL pifMpu30x0_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context)
 {
 #ifndef PIF_NO_LOG
 	const char ident[] = "MPU30X0 Ident: ";
@@ -26,7 +26,7 @@ BOOL pifMpu30x0_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
 	uint8_t data;
 	PifI2cDevice* p_device;
 
-    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_client);
+    p_device = pifI2cPort_TemporaryDevice(p_i2c, addr, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, MPU30X0_REG_WHO_AM_I, &data)) return FALSE;
 	// WHO_AM_I holds the upper 6 bits of the address. Bit 0 follows the AD0 pin, which is not in it,
@@ -38,7 +38,7 @@ BOOL pifMpu30x0_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client)
 	return TRUE;
 }
 
-BOOL pifMpu30x0_Init(PifMpu30x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifMpu30x0_Init(PifMpu30x0 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifI2cDevice *p_device;
 
@@ -52,7 +52,7 @@ BOOL pifMpu30x0_Init(PifMpu30x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t a
 
 	memset(p_owner, 0, sizeof(PifMpu30x0));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 
@@ -82,7 +82,7 @@ BOOL pifMpu30x0_Init(PifMpu30x0* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t a
 
 	p_imu_sensor->__gyro_info.align = IMUS_ALIGN_CW0_DEG;
 	p_imu_sensor->__gyro_info.read = (PifImuSensorRead)pifMpu30x0_ReadGyro;
-	p_imu_sensor->__gyro_info.p_issuer = p_owner;
+	p_imu_sensor->__gyro_info.p_context = p_owner;
 
     pifImuSensor_ResetGyroCalibration(p_imu_sensor);
     return TRUE;

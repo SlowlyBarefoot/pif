@@ -29,7 +29,7 @@ typedef int32_t (*PifActSensorAcquire)(PifSensor* p_owner);
  *
  * p_value points to the value of the sensor during the call. See PifSensorValueP.
  */
-typedef void (*PifEvtSensorChange)(PifSensor* p_owner, SWITCH state, PifSensorValueP p_value, PifIssuerP p_issuer);
+typedef void (*PifEvtSensorChange)(PifSensor *p_owner, SWITCH state, PifSensorValueP p_value, PifContext *p_context);
 
 
 /**
@@ -44,7 +44,7 @@ struct StPifSensor
     SWITCH _curr_state;						///< Default: _init_state
 
 	// Private Member Variable
-    PifIssuerP __p_issuer;
+    PifContext *__p_context;
 
 	// Private Action Function
 	PifActSensorAcquire __act_acquire;
@@ -62,9 +62,9 @@ extern "C" {
  * @brief Sets the callback called when the state of the sensor changes.
  * @param p_owner Pointer to the owner instance.
  * @param evt_change Callback.
- * @param p_issuer Pointer handed to the callback.
+ * @param p_context Pointer handed to the callback.
  */
-void pifSensor_AttachEvtChange(PifSensor *p_owner, PifEvtSensorChange evt_change, PifIssuerP p_issuer);
+void pifSensor_AttachEvtChange(PifSensor *p_owner, PifEvtSensorChange evt_change, PifContext *p_context);
 
 /**
  * @brief Removes the change callback.

@@ -88,7 +88,7 @@ typedef struct StPifSdOps
 struct StPifSd
 {
 	// Public Member Variable
-	void *p_client;					///< Free for the port, such as its bus handle
+	PifContext *p_context;			///< Free for the port, such as its bus handle
 	uint16_t init_timeout;			///< Longest the card may take to become ready, in ms. 1000 by default.
 	uint16_t read_timeout;			///< Longest a sector may take to come, in ms. 200 by default.
 	uint16_t write_timeout;			///< Longest the card may stay busy after a sector, in ms. 500 by default.

@@ -87,7 +87,7 @@ static uint32_t _minDelay(uint32_t delay, uint32_t other)
 
 static uint32_t _doRxTask(PifTask *p_task)
 {
-	PifCan *p_owner = p_task->_p_client;
+	PifCan *p_owner = p_task->_p_context;
 	PifCanFrame *p_frame;
 	PifCanClient *p_client;
 	uint16_t count = p_owner->__rx_queue._data_count;
@@ -114,7 +114,7 @@ static uint32_t _doRxTask(PifTask *p_task)
 
 static uint32_t _doTxTask(PifTask *p_task)
 {
-	PifCan *p_owner = p_task->_p_client;
+	PifCan *p_owner = p_task->_p_context;
 	PifCanFrame *p_frame;
 	PifCanClient *p_client;
 	uint32_t period = 0;

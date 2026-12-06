@@ -192,7 +192,7 @@ BOOL pifQuadEncoder_sigState(PifQuadEncoder *p_owner, uint8_t state, uint32_t ti
 	p_owner->__seq++;
 
 	if (changed && p_owner->__evt_step) {
-		(*p_owner->__evt_step)(step, p_owner->__p_issuer);
+		(*p_owner->__evt_step)(step, p_owner->__p_context);
 	}
 
 #ifdef COLLECT_SIGNAL_QUAD_ENCODER
@@ -206,10 +206,10 @@ BOOL pifQuadEncoder_sigState(PifQuadEncoder *p_owner, uint8_t state, uint32_t ti
 	return step != 0 && step != INVALID;
 }
 
-void pifQuadEncoder_AttachEvtStep(PifQuadEncoder *p_owner, PifEvtQuadEncoderStep evt_step, PifIssuerP p_issuer)
+void pifQuadEncoder_AttachEvtStep(PifQuadEncoder *p_owner, PifEvtQuadEncoderStep evt_step, PifContext *p_context)
 {
 	p_owner->__evt_step = evt_step;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 }
 
 #ifdef COLLECT_SIGNAL_QUAD_ENCODER

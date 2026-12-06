@@ -71,7 +71,7 @@ static int32_t _toQuarter(double degree)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifMax31855* p_owner = (PifMax31855*)p_task->_p_client;
+	PifMax31855 *p_owner = (PifMax31855*)p_task->_p_context;
 	PifSensor* p_parent = &p_owner->parent;
 	int16_t quarter;
 	double temperature;
@@ -90,12 +90,12 @@ static uint32_t _doTask(PifTask* p_task)
 	}
 
 	if (p_owner->__evt_measure) {
-		(*p_owner->__evt_measure)(p_owner, temperature, p_owner->__p_issuer);
+		(*p_owner->__evt_measure)(p_owner, temperature, p_owner->__p_context);
 	}
 	return 0;
 }
 
-BOOL pifMax31855_Init(PifMax31855* p_owner, PifId id, PifSpiPort* p_port, void *p_client)
+BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context)
 {
 	PifSpiDevice *p_device;
 
@@ -106,7 +106,7 @@ BOOL pifMax31855_Init(PifMax31855* p_owner, PifId id, PifSpiPort* p_port, void *
 
 	memset(p_owner, 0, sizeof(PifMax31855));
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_client);
+	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 
@@ -156,7 +156,7 @@ BOOL pifMax31855_Measure(PifMax31855* p_owner, double* p_temperature, double* p_
 }
 
 BOOL pifMax31855_StartMeasurement(PifMax31855* p_owner, uint16_t period1ms,
-	PifEvtMax31855Measure evt_measure, PifIssuerP p_issuer, const char *name)
+	PifEvtMax31855Measure evt_measure, PifContext *p_context, const char *name)
 {
 	if (!p_owner || !period1ms) {
 		pif_error = E_INVALID_PARAM;
@@ -172,7 +172,7 @@ BOOL pifMax31855_StartMeasurement(PifMax31855* p_owner, uint16_t period1ms,
 	p_owner->_p_task->name = name ? name : "MAX31855";
 
 	p_owner->__evt_measure = evt_measure;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 	return TRUE;
 }
 

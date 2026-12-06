@@ -2,10 +2,10 @@
 #include "rc/pif_rc.h"
 
 
-void pifRc_AttachEvtReceive(PifRc* p_owner, PifEvtRcReceive evt_receive, PifIssuerP p_issuer)
+void pifRc_AttachEvtReceive(PifRc *p_owner, PifEvtRcReceive evt_receive, PifContext *p_context)
 {
 	p_owner->__evt_receive = evt_receive;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 }
 
 int pifRc_GetFrameLoss(PifRc* p_owner)

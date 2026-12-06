@@ -18,10 +18,10 @@ extern "C" {
  * @brief Tells whether a BMP280 answers at addr, by reading its ID register through a temporary device.
  * @param p_i2c I2C port the device is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifBmp280I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client);
+BOOL pifBmp280I2c_Detect(PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Adds the BMP280 at addr to the I2C port and sets it up.
@@ -29,10 +29,10 @@ BOOL pifBmp280I2c_Detect(PifI2cPort* p_i2c, uint8_t addr, void *p_client);
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_i2c I2C port the device is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifBmp280I2c_Init(PifBmp280* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client);
+BOOL pifBmp280I2c_Init(PifBmp280 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Removes the task of the sensor, if any, and its device from the port.

@@ -26,9 +26,9 @@ static uint32_t _timer1us(void)
     return s_now;
 }
 
-static void _evtEdge(PifPulseState state, PifIssuerP p_issuer)
+static void _evtEdge(PifPulseState state, PifContext *p_context)
 {
-    (void)p_issuer;
+    (void)p_context;
     if (state == PS_FALLING_EDGE) s_edge_count++;
 }
 

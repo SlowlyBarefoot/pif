@@ -53,8 +53,8 @@ typedef BOOL (*PifImuSensorRead)(void* p_owner, int16_t* p_data);
 typedef struct StPifImuSensorInfo
 {
 	PifImuSensorAlign align;	///< Mounting of the sensor
-	PifImuSensorRead read;	///< Reads its raw values
-	PifIssuerP p_issuer;	///< Driver object given to read
+	PifImuSensorRead read;		///< Reads its raw values
+	PifContext *p_context;		///< Driver object given to read
 } PifImuSensorInfo;
 
 /**

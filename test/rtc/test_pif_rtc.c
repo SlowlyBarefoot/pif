@@ -41,7 +41,7 @@ static uint32_t s_now;
 static PifDs1302 s_rtc;
 static int s_sync_count;
 static int32_t s_sync_diff;
-static PifIssuerP s_sync_issuer;
+static PifContext *s_sync_context;
 
 
 static uint32_t _timer1us(void)
@@ -146,13 +146,13 @@ static void _actIoMode(BOOL input)
     s_chip.mcu_input = input;
 }
 
-static void _evtSync(PifRtc *p_owner, int32_t diff, PifIssuerP p_issuer)
+static void _evtSync(PifRtc *p_owner, int32_t diff, PifContext *p_context)
 {
     (void)p_owner;
 
     s_sync_count++;
     s_sync_diff = diff;
-    s_sync_issuer = p_issuer;
+    s_sync_context = p_context;
 }
 
 static void _reset(BOOL open_drain)
@@ -355,7 +355,7 @@ static void testSync(void)
     s_chip.reg[0] = 0x11;
     _doTask(p_task);
     CHECK(pif_datetime.second == 11 && pif_timer1ms == 0);
-    CHECK(s_sync_count == 1 && s_sync_diff == 1 && s_sync_issuer == &s_rtc);
+    CHECK(s_sync_count == 1 && s_sync_diff == 1 && s_sync_context == &s_rtc);
 
     // The system clock is 1 second ahead: left alone.
     _set(&dt, 26, 11, 1, 9, 0, 12);

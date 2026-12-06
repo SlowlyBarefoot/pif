@@ -264,10 +264,10 @@ extern "C" {
  * @param type Model of the converter.
  * @param p_port I2C port the converter is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifAds1x1x_Init(PifAds1x1x* p_owner, PifId id, PifAds1x1xType type, PifI2cPort* p_port, uint8_t addr, void *p_client);
+BOOL pifAds1x1x_Init(PifAds1x1x *p_owner, PifId id, PifAds1x1xType type, PifI2cPort *p_port, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Detaches the timer, if any, and removes the device of the converter from the port.

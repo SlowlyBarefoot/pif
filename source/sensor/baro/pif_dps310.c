@@ -79,7 +79,7 @@ static int32_t _getTwosComplement(uint32_t raw, uint8_t length)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifDps310* p_owner = p_task->_p_client;
+	PifDps310 *p_owner = p_task->_p_context;
 	uint8_t data[6];
 	uint32_t delay = 1000UL;
 	uint16_t gap;

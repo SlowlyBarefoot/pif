@@ -193,7 +193,7 @@ void pifSpiPort_Clear(PifSpiPort* p_owner)
 	pifObjArray_Clear(&p_owner->__devices);
 }
 
-PifSpiDevice* pifSpiPort_AddDevice(PifSpiPort* p_owner, PifId id, void *p_client)
+PifSpiDevice *pifSpiPort_AddDevice(PifSpiPort *p_owner, PifId id, PifContext *p_context)
 {
 	if (!p_owner) {
 		pif_error = E_INVALID_PARAM;
@@ -204,7 +204,7 @@ PifSpiDevice* pifSpiPort_AddDevice(PifSpiPort* p_owner, PifId id, void *p_client
     if (!it) return NULL;
 
     PifSpiDevice* p_device = (PifSpiDevice*)it->data;
-    pifDeviceReg_Init(&p_device->parent, id, p_client, &c_device_ops);
+    pifDeviceReg_Init(&p_device->parent, id, p_context, &c_device_ops);
     p_device->_p_port = p_owner;
     return p_device;
 }
@@ -224,7 +224,7 @@ BOOL pifSpiPort_RemoveDevice(PifSpiPort* p_owner, PifSpiDevice* p_device)
 	return TRUE;
 }
 
-PifSpiDevice* pifSpiPort_TemporaryDevice(PifSpiPort* p_owner, void *p_client)
+PifSpiDevice *pifSpiPort_TemporaryDevice(PifSpiPort *p_owner, PifContext *p_context)
 {
 	static PifSpiDevice device;
 
@@ -235,7 +235,7 @@ PifSpiDevice* pifSpiPort_TemporaryDevice(PifSpiPort* p_owner, void *p_client)
 	}
 
 	memset(&device, 0, sizeof(PifSpiDevice));
-	pifDeviceReg_Init(&device.parent, 0, p_client, &c_device_ops);
+	pifDeviceReg_Init(&device.parent, 0, p_context, &c_device_ops);
 	device._p_port = p_owner;
 	return &device;
 }

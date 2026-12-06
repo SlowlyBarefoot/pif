@@ -66,7 +66,7 @@ static BOOL _write(PifRc522 *p_owner, uint8_t reg, uint8_t *p_data, uint8_t size
 static const PifRc522Ops s_ops = { _read, _write };
 
 
-BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, void *p_client)
+BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 {
 	uint8_t version;
 	PifSpiDevice *p_device;
@@ -76,7 +76,7 @@ BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, void *p_client)
 		return FALSE;
 	}
 
-	p_device = pifSpiPort_TemporaryDevice(p_spi, p_client);
+	p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
 	if (!p_device) return FALSE;
 
 	if (!_deviceRead(p_device, RC522_REG_VERSION, &version, 1)) return FALSE;
@@ -89,7 +89,7 @@ BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, void *p_client)
 	return TRUE;
 }
 
-BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, void *p_client, const char *name)
+BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, const char *name)
 {
 	PifSpiDevice *p_device;
 
@@ -100,7 +100,7 @@ BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, void *p_cl
 
 	memset(p_owner, 0, sizeof(PifRc522));
 
-	p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+	p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
 	if (!p_device) return FALSE;
 	p_owner->_p_device = &p_device->parent;
 	p_owner->__p_ops = &s_ops;

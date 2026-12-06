@@ -103,12 +103,12 @@ static void _convert(PifAdc* p_owner, PifAdcChannel* p_channel)
 /**
  * @fn _doTask
  * @brief Samples every channel.
- * @param p_task Task whose client is the instance.
+ * @param p_task Task whose context is the instance.
  * @return 0, as the period is fixed.
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	pifAdc_Sample((PifAdc*)p_task->_p_client);
+	pifAdc_Sample((PifAdc*)p_task->_p_context);
 	return 0;
 }
 

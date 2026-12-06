@@ -23,7 +23,7 @@ static void _releaseKey(PifKeypad* p_owner, int idx)
 			(*p_owner->evt_pressed)(p_owner, p_owner->__p_user_keymap[idx]);
 		}
 		if (p_owner->__p_key_hook && p_owner->__p_key_hook->evt_pressed) {
-			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_issuer, p_owner->__p_user_keymap[idx]);
+			(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_context, p_owner->__p_user_keymap[idx]);
 		}
 	}
 	p_key->state = KS_RELEASED;
@@ -118,7 +118,7 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 					(*p_owner->evt_repeated)(p_owner, p_owner->__p_user_keymap[idx], p_key->repeat_count);
 				}
 				if (p_owner->__p_key_hook && p_owner->__p_key_hook->evt_repeated) {
-					(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_issuer, p_owner->__p_user_keymap[idx], p_key->repeat_count);
+					(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_context, p_owner->__p_user_keymap[idx], p_key->repeat_count);
 				}
 			}
 		}
@@ -161,7 +161,7 @@ static void _checkKeyState(PifKeypad* p_owner, int idx, BOOL button)
 
 /**
  * @brief Periodic keypad task that acquires hardware states and processes each key.
- * @param p_task Task context that contains a `PifKeypad` client pointer.
+ * @param p_task Task whose context is the `PifKeypad`.
  * @return Always returns `0` to keep the periodic task active.
  */
 static uint32_t _doTask(PifTask* p_task)
@@ -169,7 +169,7 @@ static uint32_t _doTask(PifTask* p_task)
 	int idx, b, c;
 	SWITCH button;
 
-	PifKeypad* p_owner = p_task->_p_client;
+	PifKeypad *p_owner = p_task->_p_context;
 
 	if (!p_owner->__p_key || !p_owner->__act_acquire) return 0;
 
@@ -320,14 +320,14 @@ BOOL pifKeypad_AttachFilter(PifKeypad *p_owner, PifNoiseFilter **pp_filter)
 	return TRUE;
 }
 
-BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer)
+BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifContext *p_context)
 {
 	if (!p_owner) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
 	p_owner->__p_key_hook = p_key_hook;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 	return TRUE;
 }
 

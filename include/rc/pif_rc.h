@@ -20,9 +20,9 @@ typedef struct StPifRc PifRc;
  * @brief Callback invoked when a complete RC frame has been decoded.
  * @param p_owner Pointer to the RC base object that produced the frame.
  * @param channel Pointer to decoded channel values.
- * @param p_issuer User-defined issuer context forwarded from the RC object.
+ * @param p_context Context forwarded from the RC object.
  */
-typedef void (*PifEvtRcReceive)(PifRc* p_owner, uint16_t* channel, PifIssuerP p_issuer);
+typedef void (*PifEvtRcReceive)(PifRc *p_owner, uint16_t *channel, PifContext *p_context);
 
 
 /**
@@ -45,7 +45,7 @@ struct StPifRc
 
     // Private Event Function
 	PifEvtRcReceive __evt_receive;
-	PifIssuerP __p_issuer;
+	PifContext *__p_context;
 };
 
 
@@ -54,12 +54,12 @@ extern "C" {
 #endif
 
 /**
- * @brief Registers the RC frame receive callback and callback issuer context.
+ * @brief Registers the RC frame receive callback and its context.
  * @param p_owner Pointer to the RC object.
  * @param evt_receive Callback function called when a valid frame is received.
- * @param p_issuer User-defined issuer context passed to evt_receive.
+ * @param p_context Context passed to evt_receive.
  */
-void pifRc_AttachEvtReceive(PifRc* p_owner, PifEvtRcReceive evt_receive, PifIssuerP p_issuer);
+void pifRc_AttachEvtReceive(PifRc *p_owner, PifEvtRcReceive evt_receive, PifContext *p_context);
 
 /**
  * @brief Calculates frame loss percentage using good, lost, and error frame counters.

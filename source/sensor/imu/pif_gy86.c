@@ -142,7 +142,7 @@ BOOL pifGy86_Init(PifGy86* p_owner, PifId id, PifI2cPort* p_i2c, PifGy86Param* p
 	// The magnetometer is read through the MPU-6050 from here on, so the IMU sensor gets this driver in
 	// place of the one pifHmc5883_Init() registered.
 	p_imu_sensor->__mag_info.read = (PifImuSensorRead)pifGy86_ReadMag;
-	p_imu_sensor->__mag_info.p_issuer = p_owner;
+	p_imu_sensor->__mag_info.p_context = p_owner;
     return TRUE;
 
 fail:

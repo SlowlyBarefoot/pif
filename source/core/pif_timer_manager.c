@@ -11,7 +11,7 @@
 static void _finish(PifTimerManager *p_manager, PifTimer *p_timer)
 {
 	if (p_timer->__event_into_int) {
-		if (p_timer->__evt_finish) (*p_timer->__evt_finish)(p_timer->__p_finish_issuer);
+		if (p_timer->__evt_finish) (*p_timer->__evt_finish)(p_timer->__p_finish_context);
 	}
 	else if (!p_timer->__event) {
 		p_timer->__event = TRUE;
@@ -19,9 +19,9 @@ static void _finish(PifTimerManager *p_manager, PifTimer *p_timer)
 	}
 }
 
-static BOOL _doTask(void *p_client)
+static BOOL _doTask(PifContext *p_context)
 {
-	PifTimerManager *p_manager = (PifTimerManager *)p_client;
+	PifTimerManager *p_manager = (PifTimerManager *)p_context;
 	PifObjArrayIterator it, it_next;
 
 	if (!p_manager->__pending) return FALSE;
@@ -43,7 +43,7 @@ static BOOL _doTask(void *p_client)
 		else if (p_timer->__event) {
 			p_timer->__event = FALSE;
 
-			if (p_timer->__evt_finish) (*p_timer->__evt_finish)(p_timer->__p_finish_issuer);
+			if (p_timer->__evt_finish) (*p_timer->__evt_finish)(p_timer->__p_finish_context);
 		}
 
 		it = it_next;

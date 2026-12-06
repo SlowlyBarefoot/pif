@@ -24,21 +24,21 @@ extern "C" {
  * @brief Tells whether an MFRC522 answers on the port, by reading its version register through a
  *        temporary device. A board that is not there reads back all ones or all zeroes.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE when one answered, FALSE otherwise.
  */
-BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, void *p_client);
+BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, PifContext *p_context);
 
 /**
  * @brief Adds the MFRC522 to the SPI port and sets it up with pifRc522_Config().
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @param name Name of the detect task. If NULL, "RC522" is used.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, void *p_client, const char *name);
+BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, const char *name);
 
 /**
  * @brief Removes the detect task and the device of the reader from the port.

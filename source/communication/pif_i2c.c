@@ -287,7 +287,7 @@ void pifI2cPort_Clear(PifI2cPort* p_owner)
 	pifObjArray_Clear(&p_owner->__devices);
 }
 
-PifI2cDevice* pifI2cPort_AddDevice(PifI2cPort* p_owner, PifId id, uint8_t addr, void *p_client)
+PifI2cDevice *pifI2cPort_AddDevice(PifI2cPort *p_owner, PifId id, uint8_t addr, PifContext *p_context)
 {
 	if (!p_owner) {
 		pif_error = E_INVALID_PARAM;
@@ -298,7 +298,7 @@ PifI2cDevice* pifI2cPort_AddDevice(PifI2cPort* p_owner, PifId id, uint8_t addr, 
     if (!it) return NULL;
 
     PifI2cDevice* p_device = (PifI2cDevice*)it->data;
-    pifDeviceReg_Init(&p_device->parent, id, p_client, &c_device_ops);
+    pifDeviceReg_Init(&p_device->parent, id, p_context, &c_device_ops);
     p_device->_p_port = p_owner;
 	p_device->addr = addr;
     return p_device;
@@ -319,7 +319,7 @@ BOOL pifI2cPort_RemoveDevice(PifI2cPort* p_owner, PifI2cDevice* p_device)
 	return TRUE;
 }
 
-PifI2cDevice* pifI2cPort_TemporaryDevice(PifI2cPort* p_owner, uint8_t addr, void *p_client)
+PifI2cDevice *pifI2cPort_TemporaryDevice(PifI2cPort *p_owner, uint8_t addr, PifContext *p_context)
 {
 	static PifI2cDevice device;
 
@@ -330,7 +330,7 @@ PifI2cDevice* pifI2cPort_TemporaryDevice(PifI2cPort* p_owner, uint8_t addr, void
 	}
 
 	memset(&device, 0, sizeof(PifI2cDevice));
-	pifDeviceReg_Init(&device.parent, 0, p_client, &c_device_ops);
+	pifDeviceReg_Init(&device.parent, 0, p_context, &c_device_ops);
 	device._p_port = p_owner;
 	device.addr = addr;
 	return &device;

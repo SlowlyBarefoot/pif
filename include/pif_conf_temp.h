@@ -125,7 +125,7 @@
 
 // -------- pifComm ------------------------------
 
-// Puts in evt_tap and p_tap_issuer of PifUart and PifCan: every byte or frame they receive or hand to the
+// Puts in evt_tap and p_tap_context of PifUart and PifCan: every byte or frame they receive or hand to the
 // hardware goes to the tap too, a packet capture for example. Without it the modules have no tap at all.
 //#define PIF_USE_COMM_TAP
 

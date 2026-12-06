@@ -877,9 +877,9 @@ int pifLog_CmdLog(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry
 	return PIF_LOG_CMD_NO_ERROR;
 }
 
-static BOOL _evtParsing(void* p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifLog* p_owner = (PifLog*)p_client;
+	PifLog *p_owner = (PifLog*)p_context;
 	char ch;
 
 	// A key stops a dump, and is not taken as input.
@@ -973,9 +973,9 @@ static void _runCommand(PifTask *p_task)
 
 #else
 
-static BOOL _evtParsing(void* p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-    (void)p_client;
+    (void)p_context;
     (void)act_receive_data;
 
     return FALSE;
@@ -1009,9 +1009,9 @@ static BOOL _addTask()
 	return TRUE;
 }
 
-static uint16_t _evtSending(void* p_client, PifActTransportSend act_send_data)
+static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_data)
 {
-	PifLog* p_owner = (PifLog*)p_client;
+	PifLog *p_owner = (PifLog*)p_context;
 	uint16_t length = 0;
 	uint16_t size;
 	uint8_t* p_data;

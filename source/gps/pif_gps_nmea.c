@@ -6,13 +6,13 @@
 
 /**
  * @brief Transport receive callback that feeds bytes into the NMEA parser.
- * @param p_client Pointer to `PifGpsNmea`.
+ * @param p_context Pointer to `PifGpsNmea`.
  * @param act_receive Transport receive function pointer.
  * @return `TRUE` if at least one byte was consumed, otherwise `FALSE`.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive)
 {
-	PifGpsNmea *p_owner = (PifGpsNmea *)p_client;
+	PifGpsNmea *p_owner = (PifGpsNmea *)p_context;
 	uint8_t c;
 	BOOL rtn = FALSE;
 

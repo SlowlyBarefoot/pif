@@ -506,7 +506,7 @@ static int s_count_a, s_count_b;
 
 static int _cmdCount(int argc, char *argv[], const PifLogCmdEntry *p_entry)
 {
-    int *p_count = (int *)p_entry->p_issuer;
+    int *p_count = (int *)p_entry->p_context;
 
     *p_count += argc ? atoi(argv[0]) : 1;
     pifLog_Printf(LT_NONE, "\ncount %d", *p_count);

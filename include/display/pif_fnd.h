@@ -213,7 +213,14 @@ void pifFnd_SetFloat(PifFnd* p_owner, double value);
 void pifFnd_SetInteger(PifFnd* p_owner, int32_t value);
 
 /**
- * @brief Displays a text string using available segment character mappings.
+ * @brief Displays a text string using available segment character mappings. The string is copied from
+ *        the left and the digits past its end are blanked, so a value is padded with spaces to put it
+ *        where it belongs. The font holds the digits 0 to 9, '-', '_' and the user characters of
+ *        pifFnd_SetUserChar(); any other character leaves its digit blank.
+ *
+ *        Bit 7 of a character lights the decimal point of that digit, as pifFnd_SetFloat() does on the
+ *        last digit of the integer part. So on four digits " 86" with bit 7 set on the '6', followed by
+ *        '5', shows 86.5 without any floating-point arithmetic.
  * @param p_owner Pointer to an initialized FND instance.
  * @param p_string Pointer to the string buffer to display.
  */

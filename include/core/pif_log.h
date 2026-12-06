@@ -138,7 +138,7 @@ typedef void (*PifEvtLogControlChar)(char ch);
  * @brief One command of the command line, in the table given to pifLog_UseCommand().
  *
  * A command is done by processor. It gets its entry, so one function serves several objects, each under its own name
- * with its own p_issuer, and needs no global to find its object. p_issuer comes last, so a table that gives only the
+ * with its own p_context, and needs no global to find its object. p_context comes last, so a table that gives only the
  * first four still builds:
  *
  *     { "help", pifLog_CmdHelp, "This command", NULL },
@@ -162,7 +162,7 @@ typedef struct StPifLogCmdEntry
     const char* p_args;
 
     //! The object the command acts on.
-    PifIssuerP p_issuer;
+    PifContext *p_context;
 } PifLogCmdEntry;
 
 /**

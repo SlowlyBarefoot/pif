@@ -289,7 +289,7 @@ struct StPifVs1838b
 	volatile uint8_t __tail;		///< Moved by the task, read by the decoder to see whether the queue is full
 #ifdef PIF_USE_VS1838B_KEY_HOOK
 	PifKeyHook *__p_key_hook;
-	PifIssuerP __p_issuer;			///< pifVs1838b_AttachKeyHook(): handed back with its events
+	PifContext *__p_context;		///< pifVs1838b_AttachKeyHook(): handed back with its events
 	const PifVs1838bKey *__p_keymap;
 	uint8_t __keymap_count;
 	char __held;					///< Character the key that is down maps to, 0 for none
@@ -407,12 +407,12 @@ BOOL pifVs1838b_AttachRawBuffer(PifVs1838b *p_owner, uint16_t *p_buffer, uint8_t
  *
  * @param p_owner Pointer to the owner instance.
  * @param p_key_hook The hook of whatever reads the keys, or NULL to stop reading the remote that way.
- * @param p_issuer Handed back with every event of the hook.
+ * @param p_context Handed back with every event of the hook.
  * @param p_keymap Commands and their characters, which must stay valid while it is attached.
  * @param count Entries of the keymap.
  * @return TRUE on success, FALSE with E_INVALID_PARAM when a hook is given without a keymap.
  */
-BOOL pifVs1838b_AttachKeyHook(PifVs1838b *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+BOOL pifVs1838b_AttachKeyHook(PifVs1838b *p_owner, PifKeyHook *p_key_hook, PifContext *p_context,
 		const PifVs1838bKey *p_keymap, uint8_t count);
 
 /**

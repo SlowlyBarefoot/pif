@@ -343,13 +343,13 @@ static BOOL _parsingPacket(PifGpsUblox *p_owner, uint8_t data)
 
 /**
  * @brief Transport receive callback that feeds bytes to the UBX parser.
- * @param p_client Pointer to `PifGpsUblox`.
+ * @param p_context Pointer to `PifGpsUblox`.
  * @param act_receive Transport receive function pointer.
  * @return `TRUE` if a packet is completed during this callback, otherwise `FALSE`.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive)
 {
-	PifGpsUblox *p_owner = (PifGpsUblox *)p_client;
+	PifGpsUblox *p_owner = (PifGpsUblox *)p_context;
     uint8_t data;
     BOOL rtn = FALSE;
 
@@ -480,14 +480,14 @@ static BOOL _makeUbxPacket(PifGpsUblox *p_owner, uint8_t *p_header, uint16_t len
 
 /**
  * @brief Transport transmit callback that hands the queued messages over, one at a time.
- * @param p_client Pointer to `PifGpsUblox`.
+ * @param p_context Pointer to `PifGpsUblox`.
  * @param act_send Transport send function pointer.
  * @return Number of bytes handed over, or 1 while it takes the next message up, so the transport asks
  *         again.
  */
-static uint16_t _evtSending(void *p_client, PifActTransportSend act_send)
+static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send)
 {
-	PifGpsUblox *p_owner = (PifGpsUblox *)p_client;
+	PifGpsUblox *p_owner = (PifGpsUblox *)p_context;
 	uint16_t length = 0;
 	uint8_t *p_data;
 
@@ -521,11 +521,11 @@ static uint16_t _evtSending(void *p_client, PifActTransportSend act_send)
 
 /**
  * @brief Transport abort callback that resets UBX receive parser state.
- * @param p_client Pointer to `PifGpsUblox`.
+ * @param p_context Pointer to `PifGpsUblox`.
  */
-static void _evtAbortRx(void *p_client)
+static void _evtAbortRx(PifContext *p_context)
 {
-	((PifGpsUblox *)p_client)->__rx.state = GURX_SYNC_CHAR_1;
+	((PifGpsUblox *)p_context)->__rx.state = GURX_SYNC_CHAR_1;
 }
 
 /**

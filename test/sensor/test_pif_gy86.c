@@ -267,7 +267,7 @@ static void _testInitSetsUpTheMagnetometer(void)
     // magnetometer, which can no longer be reached.
     CHECK(s_imu_sensor._measure & IMU_MEASURE_MAGNETO);
     CHECK(s_imu_sensor.__mag_info.read == (PifImuSensorRead)pifGy86_ReadMag);
-    CHECK(s_imu_sensor.__mag_info.p_issuer == &s_gy86);
+    CHECK(s_imu_sensor.__mag_info.p_context == &s_gy86);
     _end();
 }
 

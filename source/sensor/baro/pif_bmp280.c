@@ -76,7 +76,7 @@ static float _compensate_P(PifBmp280* p_owner, int32_t adc_P)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifBmp280* p_owner = p_task->_p_client;
+	PifBmp280 *p_owner = p_task->_p_context;
 	uint8_t data[6];
 	uint32_t delay = BMP280_POLL_DELAY_US;
 	uint16_t gap;

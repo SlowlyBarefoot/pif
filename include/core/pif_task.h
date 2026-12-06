@@ -158,7 +158,7 @@ struct StPifTask
 	PifTaskMode _mode;				///< How the task is released
 	uint32_t _default_period;		///< Period in microseconds given at the start
 	uint32_t _delta_time;			///< Time in microseconds since the previous run
-	void *_p_client;					///< Client given to pifTaskManager_Add()
+	PifContext *_p_context;				///< Context given to pifTaskManager_Add()
 	uint32_t _last_execute_time;		///< Time in microseconds of the start of the last run
 #ifdef PIF_USE_TASK_STATISTICS
     uint32_t _total_execution_time;		///< Sum of the run times of this task (us)

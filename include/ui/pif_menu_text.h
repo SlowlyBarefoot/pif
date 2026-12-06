@@ -50,7 +50,7 @@
 typedef struct StPifMenuText
 {
 	// Public Member Variable
-	void *p_client;				///< The application's
+	PifContext *p_context;		///< The application's
 
 	// Read-only Member Variable
 	PifId _id;					///< Instance ID

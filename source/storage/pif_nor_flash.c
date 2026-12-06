@@ -174,7 +174,7 @@ static BOOL _startErase(PifNorFlash* p_owner, uint8_t* p_command, size_t size)
 	return TRUE;
 }
 
-BOOL pifNorFlash_Init(PifNorFlash* p_owner, PifId id, PifSpiPort* p_port, void* p_client, uint32_t capacity)
+BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context, uint32_t capacity)
 {
 	PifSpiDevice* p_device;
 	uint8_t* p_jedec;
@@ -186,7 +186,7 @@ BOOL pifNorFlash_Init(PifNorFlash* p_owner, PifId id, PifSpiPort* p_port, void* 
 
 	memset(p_owner, 0, sizeof(PifNorFlash));
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_client);
+	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
 	if (!p_device) return FALSE;
 	p_owner->_p_device = &p_device->parent;
 

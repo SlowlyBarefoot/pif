@@ -13,9 +13,9 @@
 
 
 /**
- * @brief Called when a timer reaches its target. p_issuer is the pointer given with the callback.
+ * @brief Called when a timer reaches its target. p_context is the pointer given with the callback.
  */
-typedef void (*PifEvtTimerFinish)(PifIssuerP p_issuer);
+typedef void (*PifEvtTimerFinish)(PifContext *p_context);
 
 
 /**
@@ -55,7 +55,7 @@ typedef struct StPifTimer
 
 	// Private Member Variable
     volatile uint32_t __current;
-    PifIssuerP __p_finish_issuer;
+    PifContext *__p_finish_context;
     BOOL __event_into_int;
 	volatile BOOL __event;
 
@@ -115,11 +115,11 @@ uint32_t pifTimer_Elapsed(PifTimer* p_owner);
  * @brief Sets the callback called when the timer reaches its target.
  * @param p_owner Pointer to the target object instance.
  * @param evt_finish Callback, or NULL.
- * @param p_issuer Pointer handed to the callback.
+ * @param p_context Pointer handed to the callback.
  * @param event_into_int TRUE runs the callback inside pifTimerManager_sigTick(), in the tick
  *        interrupt, so it must be short and interrupt safe. FALSE defers it to the timer task.
  */
-void pifTimer_AttachEvtFinish(PifTimer* p_owner, PifEvtTimerFinish evt_finish, PifIssuerP p_issuer, BOOL event_into_int);
+void pifTimer_AttachEvtFinish(PifTimer *p_owner, PifEvtTimerFinish evt_finish, PifContext *p_context, BOOL event_into_int);
 
 #ifdef __cplusplus
 }

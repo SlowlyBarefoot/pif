@@ -187,7 +187,7 @@ struct StPifKeypad
 
 	// Private Member Variable
 	PifKeyHook *__p_key_hook;
-	PifIssuerP __p_issuer;							///< pifKeypad_AttachKeyHook(): handed back with its events
+	PifContext *__p_context;						///< pifKeypad_AttachKeyHook(): handed back with its events
     PifTask* __p_task;
 	const char* __p_user_keymap;
 	uint8_t __num_block;
@@ -272,10 +272,10 @@ BOOL pifKeypad_AttachFilter(PifKeypad *p_owner, PifNoiseFilter **pp_filter);
  *
  * @param p_owner Pointer to the keypad instance.
  * @param p_key_hook The hook of whatever reads the keys, or NULL to stop reading the pad that way.
- * @param p_issuer Handed back with every event of the hook.
+ * @param p_context Handed back with every event of the hook.
  * @return TRUE on success. FALSE with E_INVALID_PARAM for a NULL instance.
  */
-BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer);
+BOOL pifKeypad_AttachKeyHook(PifKeypad *p_owner, PifKeyHook *p_key_hook, PifContext *p_context);
 
 /**
  * @brief Sets the threshold for entering hold state.

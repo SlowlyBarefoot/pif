@@ -81,9 +81,9 @@ static void _evtReceiveB(PifCan *p_can, const PifCanFrame *p_frame)
     if (s_other_count < 16) s_other[s_other_count++] = *p_frame;
 }
 
-static uint16_t _clientSending(void *p_client, PifActTransportSend act_send)
+static uint16_t _clientSending(PifContext *p_context, PifActTransportSend act_send)
 {
-    Client *p_owner = p_client;
+    Client *p_owner = p_context;
     uint16_t length;
 
     if (p_owner->tx_pos >= p_owner->tx_size) return 0;
@@ -93,9 +93,9 @@ static uint16_t _clientSending(void *p_client, PifActTransportSend act_send)
     return length;
 }
 
-static BOOL _clientParsing(void *p_client, PifActTransportReceive act_receive)
+static BOOL _clientParsing(PifContext *p_context, PifActTransportReceive act_receive)
 {
-    Client *p_owner = p_client;
+    Client *p_owner = p_context;
     uint16_t length;
 
     if (p_owner->rx_block) return FALSE;
@@ -104,13 +104,13 @@ static BOOL _clientParsing(void *p_client, PifActTransportReceive act_receive)
     return length > 0;
 }
 
-static void _attach(Client *p_client, PifCanStream *p_stream, const uint8_t *p_tx, uint16_t tx_size)
+static void _attach(Client *p_context, PifCanStream *p_stream, const uint8_t *p_tx, uint16_t tx_size)
 {
-    memset(p_client, 0, sizeof(Client));
-    p_client->p_transport = &p_stream->parent;
-    p_client->p_tx = p_tx;
-    p_client->tx_size = tx_size;
-    pifTransport_AttachClient(&p_stream->parent, p_client, _clientParsing, _clientSending, NULL);
+    memset(p_context, 0, sizeof(Client));
+    p_context->p_transport = &p_stream->parent;
+    p_context->p_tx = p_tx;
+    p_context->tx_size = tx_size;
+    pifTransport_AttachClient(&p_stream->parent, p_context, _clientParsing, _clientSending, NULL);
 }
 
 // Runs both sides until nothing moves.
@@ -151,8 +151,8 @@ static BOOL _setUp(uint32_t data_bitrate, uint16_t rx_count, uint16_t tx_count)
     s_can_a.act_send_frame = _sendA;
     s_can_b.act_send_frame = _sendB;
     s_can_b.evt_receive = _evtReceiveB;
-    s_task_a._p_client = &s_can_a;
-    s_task_b._p_client = &s_can_b;
+    s_task_a._p_context = &s_can_a;
+    s_task_b._p_context = &s_can_b;
 
     s_refuse = 0;
     s_log_count = 0;

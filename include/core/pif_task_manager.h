@@ -22,7 +22,7 @@
  * the main loop waiting rather than load, so only the calls that return TRUE count towards
  * pif_performance._task_load and the timer statistics.
  */
-typedef BOOL (*PifEvtTaskTimer)(void *p_client);
+typedef BOOL (*PifEvtTaskTimer)(PifContext *p_context);
 
 /**
  * @struct StPifTaskTimer
@@ -39,7 +39,7 @@ typedef struct StPifTaskTimer
 #endif
 
 	// Read-only Member Variable
-    void *_p_client;			///< Client given to pifTaskManager_AddTimer()
+    PifContext *_p_context;		///< Context given to pifTaskManager_AddTimer()
 #ifdef PIF_USE_BLOCK_TIME
 	PifBlockTime _block_time;	///< longest run of the callback, the delay it can cause
 #endif
@@ -206,10 +206,10 @@ typedef struct StPifTaskStatisticsRecord
  * @brief Fills in a record of the VCD file.
  * @param index Record, from 0 for the oldest to the count given to pifTaskManager_StartVcd().
  * @param p_record Filled in with the record.
- * @param p_client Given to pifTaskManager_StartVcd().
+ * @param p_context Given to pifTaskManager_StartVcd().
  * @return FALSE when the record is gone, which ends the file there.
  */
-typedef BOOL (*PifTaskVcdGetRecord)(uint16_t index, PifTaskStatisticsRecord *p_record, void *p_client);
+typedef BOOL (*PifTaskVcdGetRecord)(uint16_t index, PifTaskStatisticsRecord *p_record, PifContext *p_context);
 
 /**
  * @struct StPifTaskVcd
@@ -220,7 +220,7 @@ typedef struct StPifTaskVcd
 {
 	// Private Member Variable
 	PifTaskVcdGetRecord __get_record;
-	void *__p_client;
+	PifContext *__p_context;
 	const char *__p_version;
 	const char *__p_timescale;
 	uint16_t __count;
@@ -297,11 +297,11 @@ void pifTaskManager_ResetBlockTime();
  * @param mode How the task is released. Only one task can be TM_REALTIME.
  * @param period Period in microseconds for TM_PERIOD and TM_REALTIME. Ignored for TM_EXTERNAL.
  * @param evt_loop Loop of the task.
- * @param p_client Client of the task, kept in _p_client.
+ * @param p_context Context of the task, kept in _p_context.
  * @param start TRUE to start it now, FALSE to leave it paused until pifTask_Resume().
  * @return The task, or NULL with pif_error set.
  */
-PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, void *p_client, BOOL start);
+PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, PifContext *p_context, BOOL start);
 
 /**
  * @brief Removes a task.
@@ -328,10 +328,10 @@ PifTask *pifTaskManager_CurrentTask();
  *        With PIF_USE_BLOCK_TIME a TM_REALTIME task delays a timer whose measured run does not
  *        fit in the time left before its next release.
  * @param evt_timer The timer process callback function.
- * @param p_client User-defined context pointer owned by the caller.
+ * @param p_context Context owned by the caller.
  * @return Pointer to the resulting timer object or data, or NULL if unavailable.
  */
-PifTaskTimer *pifTaskManager_AddTimer(PifEvtTaskTimer evt_timer, void *p_client);
+PifTaskTimer *pifTaskManager_AddTimer(PifEvtTaskTimer evt_timer, PifContext *p_context);
 
 #ifdef PIF_USE_ISR_STATISTICS
 
@@ -465,12 +465,12 @@ void pifTaskManager_ResetSessionMax();
  * @param p_owner The making of the file, owned by the caller.
  * @param count Records, 1 or more.
  * @param get_record Fills in a record when its turn comes.
- * @param p_client Passed to get_record unchanged.
+ * @param p_context Passed to get_record unchanged.
  * @param p_version Text of the $version line.
  * @param p_timescale Text of the $timescale line, the unit of PifTaskStatisticsRecord::time, such as "1 s".
  * @return FALSE with pif_error set when there is no first record.
  */
-BOOL pifTaskManager_StartVcd(PifTaskVcd *p_owner, uint16_t count, PifTaskVcdGetRecord get_record, void *p_client,
+BOOL pifTaskManager_StartVcd(PifTaskVcd *p_owner, uint16_t count, PifTaskVcdGetRecord get_record, PifContext *p_context,
 		const char *p_version, const char *p_timescale);
 
 /**

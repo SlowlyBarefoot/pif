@@ -78,7 +78,7 @@ static BOOL _writeShadowRam(PifMax7456* p_owner, uint8_t char_address, const uin
 }
 
 
-BOOL pifMax7456_Init(PifMax7456* p_owner, PifId id, PifSpiPort* p_port, void* p_client)
+BOOL pifMax7456_Init(PifMax7456 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context)
 {
 	PifSpiDevice* p_device;
 
@@ -90,7 +90,7 @@ BOOL pifMax7456_Init(PifMax7456* p_owner, PifId id, PifSpiPort* p_port, void* p_
 	memset(p_owner, 0, sizeof(PifMax7456));
 	pifMax7456_InitBrightness(p_owner);
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_client);
+	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
 	if (!p_device) return FALSE;
 	p_owner->_p_device = &p_device->parent;
 

@@ -7,10 +7,10 @@ void pifTransport_Init(PifTransport *p_owner, const PifTransportOps *p_ops)
 	p_owner->__p_ops = p_ops;
 }
 
-void pifTransport_AttachClient(PifTransport *p_owner, void *p_client, PifEvtTransportParsing evt_parsing,
+void pifTransport_AttachClient(PifTransport *p_owner, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 		PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx)
 {
-	(*p_owner->__p_ops->attach_client)(p_owner, p_client, evt_parsing, evt_sending, evt_abort_rx);
+	(*p_owner->__p_ops->attach_client)(p_owner, p_context, evt_parsing, evt_sending, evt_abort_rx);
 }
 
 void pifTransport_DetachClient(PifTransport *p_owner)

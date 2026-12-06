@@ -68,7 +68,7 @@ typedef struct StPifCollectSignal
 	PifCollectSignalStep step;
 	PifCollectSignalChannel *p_head;
 	const PifCollectSignalBackend *p_backend;	// Takes the captures instead of the VCD output when set
-	void *p_backend_client;
+	PifContext *p_backend_context;
 	const PifCollectSignalSource *p_source;		// Table of pifCollectSignal_Init()
 	uint8_t source_count;
 	uint8_t adding;								// Source whose signal is being added, numbered from 1, or 0
@@ -524,7 +524,7 @@ fail:
 void pifCollectSignal_Clear()
 {
 	if (s_collect_signal.step == CS_STEP_COLLECT && s_collect_signal.p_backend) {
-		(*s_collect_signal.p_backend->evt_stop)(s_collect_signal.p_backend_client);
+		(*s_collect_signal.p_backend->evt_stop)(s_collect_signal.p_backend_context);
 	}
 #ifndef PIF_COLLECT_SIGNAL_NO_VCD
 	// Only these two hold the other log output back.
@@ -544,7 +544,7 @@ void pifCollectSignal_Clear()
 	s_collect_signal.method = CSM_LOG;
 #endif
 	s_collect_signal.p_backend = NULL;
-	s_collect_signal.p_backend_client = NULL;
+	s_collect_signal.p_backend_context = NULL;
 	_detachAll();
 	s_collect_signal.p_source = NULL;
 	s_collect_signal.source_count = 0;
@@ -754,7 +754,7 @@ BOOL pifCollectSignal_Start()
 		p_cs->start_time = _getTime();
 #endif
 		p_cs->step = CS_STEP_COLLECT;
-		if (!(*p_cs->p_backend->evt_start)(p_cs->p_backend_client)) {
+		if (!(*p_cs->p_backend->evt_start)(p_cs->p_backend_context)) {
 			p_cs->step = CS_STEP_IDLE;
 			return FALSE;
 		}
@@ -791,7 +791,7 @@ void pifCollectSignal_Stop()
 	if (p_cs->step != CS_STEP_COLLECT) return;
 
 	if (p_cs->p_backend) {
-		(*p_cs->p_backend->evt_stop)(p_cs->p_backend_client);
+		(*p_cs->p_backend->evt_stop)(p_cs->p_backend_context);
 	}
 #ifndef PIF_COLLECT_SIGNAL_NO_VCD
 	else if (p_cs->method == CSM_LOG) {
@@ -825,7 +825,7 @@ void pifCollectSignal_Put(PifCollectSignalChannel *p_channel, uint32_t value)
 	if (p_cs->step != CS_STEP_COLLECT || p_channel->__state != CS_CH_CAPTURE) return;
 
 	if (p_cs->p_backend) {
-		(*p_cs->p_backend->evt_change)(p_cs->p_backend_client, p_channel, value);
+		(*p_cs->p_backend->evt_change)(p_cs->p_backend_context, p_channel, value);
 	}
 #ifndef PIF_COLLECT_SIGNAL_NO_VCD
 	else if (p_cs->method == CSM_LOG) {
@@ -868,7 +868,7 @@ void pifCollectSignal_PutTagged(PifCollectSignalChannel *p_channel, uint32_t val
 	p_channel->_value = value;
 
 	if (p_cs->step != CS_STEP_COLLECT || p_channel->__state != CS_CH_CAPTURE) return;
-	(*p_cs->p_backend->evt_change_tagged)(p_cs->p_backend_client, p_channel, value, p_tags, count);
+	(*p_cs->p_backend->evt_change_tagged)(p_cs->p_backend_context, p_channel, value, p_tags, count);
 }
 
 #endif	// PIF_USE_TAG
@@ -913,7 +913,7 @@ uint32_t pifCollectSignal_GetDropCount()
 
 #endif	// PIF_COLLECT_SIGNAL_NO_VCD
 
-BOOL pifCollectSignal_AttachBackend(const PifCollectSignalBackend *p_backend, void *p_client)
+BOOL pifCollectSignal_AttachBackend(const PifCollectSignalBackend *p_backend, PifContext *p_context)
 {
 	if (p_backend && (!p_backend->evt_start || !p_backend->evt_change || !p_backend->evt_stop)) {
 		pif_error = E_INVALID_PARAM;
@@ -926,7 +926,7 @@ BOOL pifCollectSignal_AttachBackend(const PifCollectSignalBackend *p_backend, vo
 	}
 
 	s_collect_signal.p_backend = p_backend;
-	s_collect_signal.p_backend_client = p_backend ? p_client : NULL;
+	s_collect_signal.p_backend_context = p_backend ? p_context : NULL;
 	return TRUE;
 }
 

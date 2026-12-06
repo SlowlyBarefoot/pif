@@ -10,7 +10,7 @@
  */
 static uint32_t _doTaskAcquire(PifTask* p_task)
 {
-	pifSensorSwitch_ProcessAcquire((PifSensorSwitch*)p_task->_p_client);
+	pifSensorSwitch_ProcessAcquire((PifSensorSwitch*)p_task->_p_context);
 	return 0;
 }
 

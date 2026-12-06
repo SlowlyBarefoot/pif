@@ -120,17 +120,19 @@ struct StPifMsp;
 typedef struct StPifMsp PifMsp;
 
 /**
- * @brief Gets a complete packet. p_issuer is the pointer given to pifMsp_AttachEvtReceive().
+ * @brief Gets a complete packet. p_context is the pointer given to pifMsp_AttachEvtReceive().
  */
-typedef void (*PifEvtMspReceive)(PifMsp* p_owner, PifMspPacket* p_packet, PifIssuerP p_issuer);
+typedef void (*PifEvtMspReceive)(PifMsp *p_owner, PifMspPacket *p_packet, PifContext *p_context);
+
 /**
  * @brief Reports an error of the instance id. Not called by pif_msp itself.
  */
 typedef void (*PifEvtMspError)(PifId id);
+
 /**
  * @brief Gets a byte that is not part of an MSP frame.
  */
-typedef void (*PifEvtMspOtherPacket)(PifMsp* p_owner, uint8_t data, PifIssuerP p_issuer);
+typedef void (*PifEvtMspOtherPacket)(PifMsp *p_owner, uint8_t data, PifContext *p_context);
 
 /// Parser of one received byte. pif_msp has the MSPv1 one; a derived protocol replaces it.
 typedef PifMspFrame (*PifActMspParsing)(void* p_parser, uint8_t data);
@@ -183,7 +185,7 @@ struct StPifMsp
 #ifdef PIF_USE_MSP_V2
 	PifMspVersion __answer_version;	///< Frame of the answer being made
 #endif
-	PifIssuerP __p_issuer;
+	PifContext *__p_context;
 	void* __p_parser;
 
 	// Private Action Function
@@ -254,9 +256,9 @@ void pifMsp_DetachTransport(PifMsp* p_owner);
  * @param p_owner Pointer to the MSP instance.
  * @param evt_receive Callback invoked when a valid MSP packet is parsed.
  * @param evt_other_packet Callback invoked for bytes that do not belong to an MSP packet.
- * @param p_issuer Issuer object forwarded to callback handlers.
+ * @param p_context Context forwarded to the callbacks.
  */
-void pifMsp_AttachEvtReceive(PifMsp* p_owner, PifEvtMspReceive evt_receive, PifEvtMspOtherPacket evt_other_packet, PifIssuerP p_issuer);
+void pifMsp_AttachEvtReceive(PifMsp *p_owner, PifEvtMspReceive evt_receive, PifEvtMspOtherPacket evt_other_packet, PifContext *p_context);
 
 /**
  * @brief Feeds one received byte to the parser, for a client that gets the bytes some other way than through

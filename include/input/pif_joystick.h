@@ -123,7 +123,6 @@ typedef struct StPifJoystickAxisCal
 	BOOL _invert;					///< The axis reads the other way round
 } PifJoystickAxisCal;
 
-
 /**
  * @class StPifJoystick
  * @brief Two-axis joystick context for calibration, scaling and polling.
@@ -154,7 +153,7 @@ struct StPifJoystick
 	BOOL __sampled;								///< _raw holds a sample at all
 #ifdef PIF_USE_JOYSTICK_KEY_HOOK
 	PifKeyHook *__p_key_hook;
-	PifIssuerP __p_issuer;						///< pifJoystick_AttachKeyHook(): handed back with its events
+	PifContext *__p_context;					///< pifJoystick_AttachKeyHook(): handed back with its events
 	const char *__p_keymap;						///< UP, DOWN, LEFT, RIGHT, from pifJoystick_AttachKeyHook()
 	uint8_t __keymap_size;						///< Characters of it that are read, 4 at most
 	char __held;								///< Character the direction holds, 0 for none
@@ -258,12 +257,12 @@ BOOL pifJoystick_AttachFilter(PifJoystick *p_owner, PifNoiseFilter *p_filter_x, 
  *
  * @param p_owner Pointer to the joystick instance.
  * @param p_key_hook The hook of whatever reads the keys, or NULL to stop reading the stick that way.
- * @param p_issuer Handed back with every event of the hook.
+ * @param p_context Handed back with every event of the hook.
  * @param p_keymap A character per way from UP, as pifMenuKey_Init() takes it. Not copied, so it outlives
  *        the call.
  * @return TRUE on success. FALSE with E_INVALID_PARAM for a NULL instance.
  */
-BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+BOOL pifJoystick_AttachKeyHook(PifJoystick *p_owner, PifKeyHook *p_key_hook, PifContext *p_context,
 		const char *p_keymap);
 
 /**

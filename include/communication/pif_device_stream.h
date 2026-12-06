@@ -89,7 +89,7 @@ struct StPifDeviceStream
 	PifTask *_p_task;					///< Polls the device. Its period is the poll period.
 
 	/// Private Member Variable, also used by the protocol
-	void *__p_client;
+	PifContext *__p_context;
 	PifEvtTransportParsing __evt_parsing;
 	PifEvtTransportSending __evt_sending;
 	PifEvtTransportAbortRx __evt_abort_rx;

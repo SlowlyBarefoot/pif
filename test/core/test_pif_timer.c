@@ -28,22 +28,22 @@ static uint32_t _timer1us(void)
     return s_now_us;
 }
 
-static void _evtFinish(PifIssuerP p_issuer)
+static void _evtFinish(PifContext *p_context)
 {
-    s_finish[(intptr_t)p_issuer]++;
+    s_finish[(intptr_t)p_context]++;
 }
 
-static void _evtFinishRemove(PifIssuerP p_issuer)
+static void _evtFinishRemove(PifContext *p_context)
 {
-    s_finish[(intptr_t)p_issuer]++;
+    s_finish[(intptr_t)p_context]++;
     pifTimerManager_Remove(s_p_victim);
 }
 
 // Starts the timer again from its own callback, in the interrupt, as pif_pwm_gen does.
-static void _evtFinishRestart(PifIssuerP p_issuer)
+static void _evtFinishRestart(PifContext *p_context)
 {
     s_finish[0]++;
-    if (s_finish[0] < 3) pifTimer_Start((PifTimer *)p_issuer, (uint32_t)s_finish[0] + 1);
+    if (s_finish[0] < 3) pifTimer_Start((PifTimer *)p_context, (uint32_t)s_finish[0] + 1);
 }
 
 // One tick of the interrupt, then one pass of the main loop.
@@ -70,7 +70,7 @@ static void testOnce(void)
     CHECK(_setUp());
     p_timer = pifTimerManager_Add(&s_manager, TT_ONCE);
     CHECK(p_timer && p_timer->_step == TS_STOP);
-    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifIssuerP)0, FALSE);
+    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifContext *)0, FALSE);
     CHECK(pifTimer_Start(p_timer, 3));
     _tick(2);
     CHECK(s_finish[0] == 0 && pifTimer_Remain(p_timer) == 1 && pifTimer_Elapsed(p_timer) == 2);
@@ -86,7 +86,7 @@ static void testRepeat(void)
 
     CHECK(_setUp());
     p_timer = pifTimerManager_Add(&s_manager, TT_REPEAT);
-    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifIssuerP)0, FALSE);
+    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifContext *)0, FALSE);
     CHECK(pifTimer_Start(p_timer, 2));
     _tick(6);
     CHECK(s_finish[0] == 3 && p_timer->_step == TS_RUNNING);
@@ -104,7 +104,7 @@ static void testIntFinish(void)
 
     CHECK(_setUp());
     p_timer = pifTimerManager_Add(&s_manager, TT_REPEAT);
-    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifIssuerP)0, TRUE);
+    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifContext *)0, TRUE);
     CHECK(pifTimer_Start(p_timer, 1));
     pifTimerManager_sigTick(&s_manager);
     pifTimerManager_sigTick(&s_manager);
@@ -145,7 +145,7 @@ static void testSetTarget(void)
 
     CHECK(_setUp());
     p_timer = pifTimerManager_Add(&s_manager, TT_REPEAT);
-    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifIssuerP)0, FALSE);
+    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifContext *)0, FALSE);
     CHECK(!pifTimer_SetTarget(p_timer, 0) && p_timer->_target == 0);
     CHECK(pifTimer_Start(p_timer, 2));
     _tick(1);
@@ -175,9 +175,9 @@ static void testClear(void)
 
     CHECK(_setUp());
     p_repeat = pifTimerManager_Add(&s_manager, TT_REPEAT);
-    pifTimer_AttachEvtFinish(p_repeat, _evtFinish, (PifIssuerP)0, FALSE);
+    pifTimer_AttachEvtFinish(p_repeat, _evtFinish, (PifContext *)0, FALSE);
     p_once = pifTimerManager_Add(&s_manager, TT_ONCE);
-    pifTimer_AttachEvtFinish(p_once, _evtFinish, (PifIssuerP)1, TRUE);
+    pifTimer_AttachEvtFinish(p_once, _evtFinish, (PifContext *)1, TRUE);
     CHECK(pifTimer_Start(p_repeat, 1) && pifTimer_Start(p_once, 2));
     pifTimerManager_sigTick(&s_manager);
     CHECK(p_repeat->__event);
@@ -197,7 +197,7 @@ static void testRemove(void)
 
     CHECK(_setUp());
     p_timer = pifTimerManager_Add(&s_manager, TT_ONCE);
-    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifIssuerP)0, FALSE);
+    pifTimer_AttachEvtFinish(p_timer, _evtFinish, (PifContext *)0, FALSE);
     CHECK(pifTimer_Start(p_timer, 1));
 
     // The tick raises the event, but the timer is removed before the task delivers it.
@@ -225,8 +225,8 @@ static void testRemoveFromCallback(void)
     // Added last, so the first is ahead of the second in the list the task walks.
     p_second = pifTimerManager_Add(&s_manager, TT_REPEAT);
     p_first = pifTimerManager_Add(&s_manager, TT_REPEAT);
-    pifTimer_AttachEvtFinish(p_first, _evtFinishRemove, (PifIssuerP)0, FALSE);
-    pifTimer_AttachEvtFinish(p_second, _evtFinish, (PifIssuerP)1, FALSE);
+    pifTimer_AttachEvtFinish(p_first, _evtFinishRemove, (PifContext *)0, FALSE);
+    pifTimer_AttachEvtFinish(p_second, _evtFinish, (PifContext *)1, FALSE);
     s_p_victim = p_second;
     CHECK(pifTimer_Start(p_first, 1) && pifTimer_Start(p_second, 1));
 

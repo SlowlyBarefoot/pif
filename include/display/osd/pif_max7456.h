@@ -518,11 +518,11 @@ extern "C" {
  * @param p_owner Pointer to the instance storage to initialize.
  * @param id Requested object ID. If `PIF_ID_AUTO`, an ID is assigned automatically.
  * @param p_port Pointer to the SPI port the chip is on.
- * @param p_client Opaque SPI client handle passed through to the SPI layer.
+ * @param p_context Context passed through to the SPI layer.
  * @return `TRUE` on success, or `FALSE` with pif_error set for a bad parameter or a port that could not take
  *         another device.
  */
-BOOL pifMax7456_Init(PifMax7456* p_owner, PifId id, PifSpiPort* p_port, void *p_client);
+BOOL pifMax7456_Init(PifMax7456 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context);
 
 /**
  * @brief Gives the SPI device of the instance back to its port.

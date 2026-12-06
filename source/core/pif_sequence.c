@@ -87,7 +87,7 @@ static void _poll(PifSequence *p_owner)
 
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifSequence *p_owner = (PifSequence *)p_task->_p_client;
+	PifSequence *p_owner = (PifSequence *)p_task->_p_context;
 	uint32_t delay;
 
 	_poll(p_owner);

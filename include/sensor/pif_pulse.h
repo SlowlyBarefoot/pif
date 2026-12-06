@@ -67,7 +67,7 @@ typedef enum EnPifPulseResult
 /**
  * @brief Called on each edge with its level, from the context of pifPulse_sigEdge().
  */
-typedef void (*PifEvtPulseEdge)(PifPulseState state, PifIssuerP p_issuer);
+typedef void (*PifEvtPulseEdge)(PifPulseState state, PifContext *p_context);
 
 
 struct StPifPulse;
@@ -133,7 +133,7 @@ struct StPifPulse
 		uint32_t min;
 		uint32_t max;					///< 0 when no valid range is set
 	} __valid_range[3];
-	PifIssuerP __p_issuer;
+	PifContext *__p_context;
 
 #ifdef COLLECT_SIGNAL_PULSE
 	PifCollectSignalChannel __cs[PULSE_CSF_COUNT];
@@ -269,9 +269,9 @@ BOOL pifPulse_sigEdge(PifPulse* p_owner, PifPulseState state, uint32_t time_us);
  * @brief Sets the callback called on each edge.
  * @param p_owner Pointer to the target object instance.
  * @param evt_edge Callback invoked on detected signal edge events.
- * @param p_issuer User context pointer passed to callbacks.
+ * @param p_context User context pointer passed to callbacks.
  */
-void pifPulse_AttachEvtEdge(PifPulse* p_owner, PifEvtPulseEdge evt_edge, PifIssuerP p_issuer);
+void pifPulse_AttachEvtEdge(PifPulse *p_owner, PifEvtPulseEdge evt_edge, PifContext *p_context);
 
 #ifdef COLLECT_SIGNAL_PULSE
 

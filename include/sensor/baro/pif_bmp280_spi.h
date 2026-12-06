@@ -26,10 +26,10 @@ BOOL pifBmp280Spi_Detect(PifSpiPort* p_spi);
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_spi SPI port the device is on.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifBmp280Spi_Init(PifBmp280* p_owner, PifId id, PifSpiPort* p_spi, void *p_client);
+BOOL pifBmp280Spi_Init(PifBmp280 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context);
 
 /**
  * @brief Removes the task of the sensor, if any, and its device from the port.

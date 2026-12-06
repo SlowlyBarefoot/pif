@@ -3,7 +3,7 @@
 #include "sensor/imu/pif_mpu6500_spi.h"
 
 
-BOOL pifMpu6500Spi_Detect(PifSpiPort* p_spi, void *p_client)
+BOOL pifMpu6500Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 {
 #ifndef PIF_NO_LOG	
 	const char ident[] = "MPU6500 Ident: ";
@@ -11,7 +11,7 @@ BOOL pifMpu6500Spi_Detect(PifSpiPort* p_spi, void *p_client)
 	uint8_t data;
 	PifSpiDevice* p_device;
 
-    p_device = pifSpiPort_TemporaryDevice(p_spi, p_client);
+    p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, MPU6500_REG_WHO_AM_I, &data)) return FALSE;
 	if (data != MPU6500_WHO_AM_I_CONST) return FALSE;
@@ -21,7 +21,7 @@ BOOL pifMpu6500Spi_Detect(PifSpiPort* p_spi, void *p_client)
 	return TRUE;
 }
 
-BOOL pifMpu6500Spi_Init(PifMpu6500* p_owner, PifId id, PifSpiPort* p_spi, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifMpu6500Spi_Init(PifMpu6500 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifSpiDevice *p_device;
 
@@ -32,7 +32,7 @@ BOOL pifMpu6500Spi_Init(PifMpu6500* p_owner, PifId id, PifSpiPort* p_spi, void *
 
 	memset(p_owner, 0, sizeof(PifMpu6500));
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

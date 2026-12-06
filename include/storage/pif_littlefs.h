@@ -20,12 +20,12 @@
  *
  * On an SPI NOR flash of pif_nor_flash the three are one line each:
  *
- *     static BOOL _read(void *p_client, uint32_t addr, uint8_t *p_data, size_t size)
- *         { return pifNorFlash_Read((PifNorFlash *)p_client, addr, p_data, size); }
- *     static BOOL _program(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size)
- *         { return pifNorFlash_Program((PifNorFlash *)p_client, addr, p_data, size); }
- *     static BOOL _erase(void *p_client, uint32_t addr)
- *         { return pifNorFlash_EraseSector((PifNorFlash *)p_client, addr); }
+ *     static BOOL _read(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size)
+ *         { return pifNorFlash_Read((PifNorFlash *)p_context, addr, p_data, size); }
+ *     static BOOL _program(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size)
+ *         { return pifNorFlash_Program((PifNorFlash *)p_context, addr, p_data, size); }
+ *     static BOOL _erase(PifContext *p_context, uint32_t addr)
+ *         { return pifNorFlash_EraseSector((PifNorFlash *)p_context, addr); }
  *
  *     static const PifLittlefsOps s_ops = { _read, _program, _erase };
  *
@@ -55,13 +55,13 @@
  *     #define AREA_BASE	0x0803F000UL		// The last 4 pages of a 256KB device
  *     #define AREA_SIZE	(4 * 2048)
  *
- *     static BOOL _read(void *p_client, uint32_t addr, uint8_t *p_data, size_t size)
+ *     static BOOL _read(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size)
  *     {
  *         memcpy(p_data, (const void *)addr, size);	// Memory mapped, so a copy is all it is
  *         return TRUE;
  *     }
  *
- *     static BOOL _program(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size)
+ *     static BOOL _program(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size)
  *     {
  *         uint64_t word;		// p_data comes at any alignment, a double word has to be aligned
  *         size_t i;
@@ -75,7 +75,7 @@
  *         return i >= size;
  *     }
  *
- *     static BOOL _erase(void *p_client, uint32_t addr)
+ *     static BOOL _erase(PifContext *p_context, uint32_t addr)
  *     {
  *         FLASH_EraseInitTypeDef erase = { FLASH_TYPEERASE_PAGES, FLASH_BANK_1,
  *                 (addr - 0x08000000UL) / 2048, 1 };
@@ -125,13 +125,13 @@
 typedef struct StPifLittlefsOps
 {
 	/// Reads bytes from an address of the medium, any address and any number of them.
-	BOOL (*read)(void *p_client, uint32_t addr, uint8_t *p_data, size_t size);
+	BOOL (*read)(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size);
 	/// Programs bytes into an erased area. The address and the size are multiples of the program
 	/// size, and the bytes come at any alignment.
-	BOOL (*program)(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size);
+	BOOL (*program)(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size);
 	/// Erases the block that begins at an address, and waits for it. NULL for a medium that is
 	/// written in place, such as an FRAM, an EEPROM or an SD card, where nothing is erased.
-	BOOL (*erase)(void *p_client, uint32_t addr);
+	BOOL (*erase)(PifContext *p_context, uint32_t addr);
 } PifLittlefsOps;
 
 
@@ -147,7 +147,7 @@ typedef struct StPifLittlefs
 	struct lfs_config cfg;
 
 	// Read-only Member Variable
-	void *_p_client;				///< Passed to the functions of the medium, such as the device it is
+	PifContext *_p_context;				///< Passed to the functions of the medium, such as the device it is
 	uint32_t _base;					///< Where the area begins in the medium
 	uint32_t _size;					///< Size of the area
 
@@ -167,7 +167,7 @@ extern "C" {
  *        file system is mounted. The caches are allocated by littlefs when it is mounted, unless
  *        buffers are given in cfg before that.
  * @param p_owner Pointer to the instance.
- * @param p_client Passed to every function of the medium, such as the device it is.
+ * @param p_context Passed to every function of the medium, such as the device it is.
  * @param p_ops Functions of the medium. They must stay valid while the file system is used.
  * @param base Where the area begins, a multiple of the block size. It is what the functions of
  *        the medium are given, so on memory mapped flash it carries the address of the flash.
@@ -183,7 +183,7 @@ extern "C" {
  *        allocated when the file system is mounted.
  * @return `TRUE` on success, otherwise `FALSE` with pif_error set to E_INVALID_PARAM.
  */
-BOOL pifLittlefs_Init(PifLittlefs *p_owner, void *p_client, const PifLittlefsOps *p_ops, uint32_t base,
+BOOL pifLittlefs_Init(PifLittlefs *p_owner, PifContext *p_context, const PifLittlefsOps *p_ops, uint32_t base,
 		uint32_t size, uint32_t block_size, uint16_t program_size, uint16_t cache_size);
 
 #ifdef __cplusplus

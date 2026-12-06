@@ -188,7 +188,7 @@ struct StPifCan
 	/// Gets every frame given to pifCan_PutRxFrame() (TD_RX, or TD_RX_LOST when the receive queue had no
 	/// room) and every frame act_send_frame took (TD_TX). May be NULL.
 	PifEvtCanTap evt_tap;
-	PifIssuerP p_tap_issuer;			///< For the owner of evt_tap
+	PifContext *p_tap_context;			///< For the owner of evt_tap
 #endif
 #if defined(COLLECT_SIGNAL_CAN) && defined(PIF_USE_TAG)
 	/// Tags of the frame that turns CN_CSF_TX or CN_CSF_RX on, for a signal with a tag set. NULL: no tags.

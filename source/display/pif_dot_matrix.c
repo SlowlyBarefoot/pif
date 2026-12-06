@@ -147,7 +147,7 @@ static void _doShift(PifDotMatrix* p_owner)
 
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifDotMatrix* p_owner = p_task->_p_client;
+	PifDotMatrix *p_owner = p_task->_p_context;
 	uint8_t* p_data;
 
 	if (p_owner->__bt.blink && pifTask_IsSubPeriodElapsed(&p_owner->__blink_time_us, p_owner->__blink_period_1ms * 1000UL)) {

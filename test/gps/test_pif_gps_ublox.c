@@ -71,7 +71,7 @@ static void _parse(void)
     int i;
 
     for (i = 0; i < WIRE_SIZE; i++) {
-        if (!(*s_uart.__evt_parsing)(s_uart.__p_client, _actReceive)) break;
+        if (!(*s_uart.__evt_parsing)(s_uart.__p_context, _actReceive)) break;
         if (s_rx.head == s_rx.tail) break;
     }
 }
@@ -82,7 +82,7 @@ static void _send(void)
     int i;
 
     for (i = 0; i < 64; i++) {
-        if (!(*s_uart.__evt_sending)(s_uart.__p_client, _actSend)) break;
+        if (!(*s_uart.__evt_sending)(s_uart.__p_context, _actSend)) break;
     }
 }
 
@@ -472,7 +472,7 @@ static void test_abort_rx(void)
     _put(head, sizeof(head));
     _parse();
     // The transport lost bytes, so the packet being parsed is broken and the parser starts over.
-    (*s_uart.__evt_abort_rx)(s_uart.__p_client);
+    (*s_uart.__evt_abort_rx)(s_uart.__p_context);
     memset(&posllh, 0, sizeof(posllh));
     _putUbx(GUCI_NAV, GUMI_NAV_POSLLH, (uint8_t *)&posllh, sizeof(posllh));
     _parse();

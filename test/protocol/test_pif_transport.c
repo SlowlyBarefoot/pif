@@ -234,9 +234,9 @@ static void _testXmodemCan(void) { _testXmodem(MEDIUM_CAN); }
 static void _testXmodemCanFd(void) { _testXmodem(MEDIUM_CAN_FD); }
 
 
-static void _evtAbortRxNone(void *p_client)
+static void _evtAbortRxNone(PifContext *p_context)
 {
-    (void)p_client;
+    (void)p_context;
 }
 
 static void _testUartTransport(void)
@@ -249,10 +249,10 @@ static void _testUartTransport(void)
     CHECK(pifXmodem_Init(&s_x_tx, PIF_ID_AUTO, XT_CRC));
     CHECK(!pifXmodem_AttachTransport(&s_x_tx, NULL) && pif_error == E_INVALID_PARAM);
     CHECK(pifXmodem_AttachTransport(&s_x_tx, &s_uart_a.parent));
-    CHECK(s_x_tx.__p_transport == &s_uart_a.parent && s_uart_a.__p_client == &s_x_tx);
+    CHECK(s_x_tx.__p_transport == &s_uart_a.parent && s_uart_a.__p_context == &s_x_tx);
     CHECK(s_uart_a.__evt_parsing && s_uart_a.__evt_sending && !s_uart_a.__evt_abort_rx);
     pifXmodem_DetachTransport(&s_x_tx);
-    CHECK(!s_x_tx.__p_transport && !s_uart_a.__p_client && !s_uart_a.__evt_parsing && !s_uart_a.__evt_sending);
+    CHECK(!s_x_tx.__p_transport && !s_uart_a.__p_context && !s_uart_a.__evt_parsing && !s_uart_a.__evt_sending);
     pifXmodem_Clear(&s_x_tx);
 
     // The UART reports its own state through the transport.
@@ -266,9 +266,9 @@ static void _testUartTransport(void)
 static int s_starts;
 static BOOL s_send_at_once;
 
-static uint16_t _evtSendingNone(void *p_client, PifActTransportSend act_send_data)
+static uint16_t _evtSendingNone(PifContext *p_context, PifActTransportSend act_send_data)
 {
-    (void)p_client;
+    (void)p_context;
     (void)act_send_data;
     return 0;
 }

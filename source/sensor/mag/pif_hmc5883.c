@@ -173,12 +173,12 @@ static void _selfTest(PifHmc5883* p_owner)
 #endif
 }
 
-BOOL pifHmc5883_Detect(PifI2cPort* p_i2c, void *p_client)
+BOOL pifHmc5883_Detect(PifI2cPort *p_i2c, PifContext *p_context)
 {
 	uint8_t data[3];
 	PifI2cDevice* p_device;
 
-    p_device = pifI2cPort_TemporaryDevice(p_i2c, HMC5883_I2C_ADDR, p_client);
+    p_device = pifI2cPort_TemporaryDevice(p_i2c, HMC5883_I2C_ADDR, p_context);
 
 	// The three identification registers of the device read "H43".
     if (!pifDeviceReg_ReadRegBytes((PifDeviceReg *)p_device, HMC5883_REG_IDENT_A, data, 3)) return FALSE;
@@ -189,7 +189,7 @@ BOOL pifHmc5883_Detect(PifI2cPort* p_i2c, void *p_client)
     return TRUE;
 }
 
-BOOL pifHmc5883_Init(PifHmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_client, PifImuSensor* p_imu_sensor)
+BOOL pifHmc5883_Init(PifHmc5883 *p_owner, PifId id, PifI2cPort *p_i2c, PifContext *p_context, PifImuSensor *p_imu_sensor)
 {
 	PifI2cDevice *p_device;
 
@@ -202,7 +202,7 @@ BOOL pifHmc5883_Init(PifHmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_c
 
 	memset(p_owner, 0, sizeof(PifHmc5883));
 
-    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, HMC5883_I2C_ADDR, p_client);
+    p_device = pifI2cPort_AddDevice(p_i2c, PIF_ID_AUTO, HMC5883_I2C_ADDR, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 
@@ -228,7 +228,7 @@ BOOL pifHmc5883_Init(PifHmc5883* p_owner, PifId id, PifI2cPort* p_i2c, void *p_c
 	p_imu_sensor->_measure |= IMU_MEASURE_MAGNETO;
 
 	p_imu_sensor->__mag_info.read = (PifImuSensorRead)pifHmc5883_ReadMag;
-	p_imu_sensor->__mag_info.p_issuer = p_owner;
+	p_imu_sensor->__mag_info.p_context = p_owner;
     return TRUE;
 
 fail:

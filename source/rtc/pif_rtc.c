@@ -55,7 +55,7 @@ static uint32_t _toDays(const PifDateTime *p_datetime)
  */
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifRtc *p_owner = (PifRtc *)p_task->_p_client;
+	PifRtc *p_owner = (PifRtc *)p_task->_p_context;
 	PifDateTime rtc, now;
 	uint32_t state;
 	int32_t diff;
@@ -72,7 +72,7 @@ static uint32_t _doTask(PifTask *p_task)
 	diff = (int32_t)(pifRtc_ToSeconds(&rtc) - pifRtc_ToSeconds(&now));
 	if (diff >= 1 || diff <= -2) {
 		if (pif_SetDateTime(&rtc) && p_owner->__evt_sync) {
-			(*p_owner->__evt_sync)(p_owner, diff, p_owner->__p_issuer);
+			(*p_owner->__evt_sync)(p_owner, diff, p_owner->__p_context);
 		}
 	}
 	return 0;
@@ -127,7 +127,7 @@ BOOL pifRtc_LoadDateTime(PifRtc *p_owner)
 	return pif_SetDateTime(&datetime);
 }
 
-BOOL pifRtc_StartSync(PifRtc *p_owner, uint16_t period1sec, PifEvtRtcSync evt_sync, PifIssuerP p_issuer,
+BOOL pifRtc_StartSync(PifRtc *p_owner, uint16_t period1sec, PifEvtRtcSync evt_sync, PifContext *p_context,
 	const char *name)
 {
 	if (!p_owner || !period1sec || period1sec > PIF_RTC_MAX_SYNC_PERIOD) {
@@ -144,7 +144,7 @@ BOOL pifRtc_StartSync(PifRtc *p_owner, uint16_t period1sec, PifEvtRtcSync evt_sy
 	p_owner->_p_task->name = name ? name : "RTC";
 
 	p_owner->__evt_sync = evt_sync;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 	return TRUE;
 }
 

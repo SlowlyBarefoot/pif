@@ -65,7 +65,7 @@ static void _parse(void)
     int i;
 
     for (i = 0; i < WIRE_SIZE; i++) {
-        if (!(*s_uart.__evt_parsing)(s_uart.__p_client, _receive)) break;
+        if (!(*s_uart.__evt_parsing)(s_uart.__p_context, _receive)) break;
         if (s_wire.head == s_wire.tail) break;
     }
 }

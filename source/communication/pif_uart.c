@@ -125,12 +125,12 @@ static uint16_t _filterXonXoff(PifUart* p_owner, uint8_t* p_data, uint16_t len)
 		case ASCII_XON:
 			_setFcState(p_owner, ON);
 			if (p_owner->_p_tx_task) pifTask_SetTrigger(p_owner->_p_tx_task, 0);
-			if (p_owner->__evt_host_flow_state) (*p_owner->__evt_host_flow_state)(p_owner->__p_client, ON);
+			if (p_owner->__evt_host_flow_state) (*p_owner->__evt_host_flow_state)(p_owner->__p_context, ON);
 			break;
 
 		case ASCII_XOFF:
 			_setFcState(p_owner, OFF);
-			if (p_owner->__evt_host_flow_state) (*p_owner->__evt_host_flow_state)(p_owner->__p_client, OFF);
+			if (p_owner->__evt_host_flow_state) (*p_owner->__evt_host_flow_state)(p_owner->__p_context, OFF);
 			break;
 
 		default:
@@ -225,12 +225,12 @@ static uint16_t _actTransportSendBuffer(PifTransport *p_transport, uint8_t *p_da
 	return 0;
 }
 
-static void _evtTransportAttachClient(PifTransport *p_transport, void *p_client, PifEvtTransportParsing evt_parsing,
+static void _evtTransportAttachClient(PifTransport *p_transport, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 		PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx)
 {
 	PifUart *p_owner = (PifUart *)p_transport;
 
-	p_owner->__p_client = p_client;
+	p_owner->__p_context = p_context;
 	// It is called with the client, so the one of a client attached before must not stay.
 	p_owner->__evt_abort_rx = evt_abort_rx;
 	if (p_owner->_p_rx_task) {
@@ -258,7 +258,7 @@ static void _evtTransportDetachClient(PifTransport *p_transport)
 		p_owner->__evt_sending = NULL;
 	}
 	p_owner->__evt_abort_rx = NULL;
-	p_owner->__p_client = NULL;
+	p_owner->__p_context = NULL;
 }
 
 static void _evtTransportTriggerSend(PifTransport *p_transport)
@@ -480,7 +480,7 @@ void pifUart_SigTxFlowState(PifUart* p_owner, SWITCH state)
 		pifTask_SetTrigger(p_owner->_p_tx_task, 0);
 	}
 	if (p_owner->__evt_host_flow_state) {
-		(*p_owner->__evt_host_flow_state)(p_owner->__p_client, state);
+		(*p_owner->__evt_host_flow_state)(p_owner->__p_context, state);
 	}
 }
 
@@ -604,7 +604,7 @@ uint16_t pifUart_SendTxData(PifUart* p_owner, uint8_t* p_data, uint16_t length)
 void pifUart_AbortRx(PifUart* p_owner)
 {
 	pifRingBuffer_Empty(p_owner->_p_rx_buffer);
-	if (p_owner->__evt_abort_rx) (*p_owner->__evt_abort_rx)(p_owner->__p_client);
+	if (p_owner->__evt_abort_rx) (*p_owner->__evt_abort_rx)(p_owner->__p_context);
 }
 
 BOOL pifUart_CheckTxTransfer(PifUart* p_owner)
@@ -621,7 +621,7 @@ BOOL pifUart_CheckTxTransfer(PifUart* p_owner)
 
 static uint32_t _doRxTask(PifTask* p_task)
 {
-	PifUart *p_owner = p_task->_p_client;
+	PifUart *p_owner = p_task->_p_context;
 	uint8_t data;
 #ifdef PIF_USE_UART_FLOW_CONTROL
 	uint8_t rate;
@@ -691,7 +691,7 @@ next1:
 	// that waits for TRUE would then poll every two byte times for as long as no line is complete.
 	p_owner->__rx_taken = FALSE;
 	if (p_owner->__evt_parsing) {
-		(*p_owner->__evt_parsing)(p_owner->__p_client, _actTransportReceive);
+		(*p_owner->__evt_parsing)(p_owner->__p_context, _actTransportReceive);
 	}
 	else {
 		_actReceiveData(p_owner, &data, 1);
@@ -724,7 +724,7 @@ next1:
 
 static uint32_t _doTxTask(PifTask* p_task)
 {
-	PifUart *p_owner = p_task->_p_client;
+	PifUart *p_owner = p_task->_p_context;
 	uint32_t bytes = 0, fill, period;
 #ifdef PIF_USE_UART_DIRECTION
 	uint32_t turnaround;
@@ -741,12 +741,12 @@ static uint32_t _doTxTask(PifTask* p_task)
 	}
 	else if (p_owner->act_send_data) {
 		if (p_owner->__evt_sending) {
-			bytes = (*p_owner->__evt_sending)(p_owner->__p_client, _actTransportSendDirect);
+			bytes = (*p_owner->__evt_sending)(p_owner->__p_context, _actTransportSendDirect);
 		}
 	}
 	else if (p_owner->_p_tx_buffer) {
 		if (p_owner->__evt_sending) {
-			bytes = (*p_owner->__evt_sending)(p_owner->__p_client, _actTransportSendBuffer);
+			bytes = (*p_owner->__evt_sending)(p_owner->__p_context, _actTransportSendBuffer);
 		}
 		// pifUart_SendTxData() may have put bytes beside the client's, so the buffer decides, not the client.
 		fill = pifRingBuffer_GetFillSize(p_owner->_p_tx_buffer);

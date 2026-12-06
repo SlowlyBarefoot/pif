@@ -78,7 +78,7 @@ static void _parse(void)
     int i;
 
     for (i = 0; i < 16; i++) {
-        if (!(*s_uart.__evt_parsing)(s_uart.__p_client, _receive)) break;
+        if (!(*s_uart.__evt_parsing)(s_uart.__p_context, _receive)) break;
         if (!_pending()) break;
     }
 }
@@ -88,13 +88,13 @@ static void _idle(uint32_t ms)
 {
     while (ms--) {
         pif_cumulative_timer1ms++;
-        (*s_uart.__evt_parsing)(s_uart.__p_client, _receive);
+        (*s_uart.__evt_parsing)(s_uart.__p_context, _receive);
     }
 }
 
-static void _evtReceive(PifRc *p_owner, uint16_t *p_channel, PifIssuerP p_issuer)
+static void _evtReceive(PifRc *p_owner, uint16_t *p_channel, PifContext *p_context)
 {
-    (void)p_issuer;
+    (void)p_context;
     memcpy(s_channel, p_channel, p_owner->_channel_count * sizeof(uint16_t));
     s_receives++;
 }

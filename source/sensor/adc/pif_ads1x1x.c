@@ -159,11 +159,11 @@ static BOOL _readConversion(PifAds1x1x* p_owner)
 /**
  * @fn _evtTimerFinish
  * @brief Reads the conversion the timer was waiting out and hands the sample over.
- * @param p_issuer Issuer pointer castable to PifAds1x1x.
+ * @param p_context Context castable to PifAds1x1x.
  */
-static void _evtTimerFinish(PifIssuerP p_issuer)
+static void _evtTimerFinish(PifContext *p_context)
 {
-	PifAds1x1x* p_owner = (PifAds1x1x*)p_issuer;
+	PifAds1x1x *p_owner = (PifAds1x1x*)p_context;
 	BOOL result;
 
 	// Reached from the timer process of the task manager, which runs at the start of a loop with
@@ -175,7 +175,7 @@ static void _evtTimerFinish(PifIssuerP p_issuer)
 	if (p_owner->__evt_read) (*p_owner->__evt_read)(p_owner, result, p_owner->_value);
 }
 
-BOOL pifAds1x1x_Init(PifAds1x1x* p_owner, PifId id, PifAds1x1xType type, PifI2cPort* p_port, uint8_t addr, void *p_client)
+BOOL pifAds1x1x_Init(PifAds1x1x *p_owner, PifId id, PifAds1x1xType type, PifI2cPort *p_port, uint8_t addr, PifContext *p_context)
 {
 	PifI2cDevice *p_device;
 
@@ -188,7 +188,7 @@ BOOL pifAds1x1x_Init(PifAds1x1x* p_owner, PifId id, PifAds1x1xType type, PifI2cP
 
 	if (id == PIF_ID_AUTO) id = pif_id++;
     p_owner->_id = id;
-	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_client);
+	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

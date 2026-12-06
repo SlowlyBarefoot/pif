@@ -154,10 +154,10 @@ void pifI2cPort_Clear(PifI2cPort* p_owner);
  * @param p_owner Pointer to the port that will own the device.
  * @param id Logical ID assigned to the new device.
  * @param addr 7-bit slave address.
- * @param p_client User-defined client pointer associated with the device.
+ * @param p_context Context associated with the device.
  * @return Pointer to the created device, or `NULL` on failure.
  */
-PifI2cDevice* pifI2cPort_AddDevice(PifI2cPort* p_owner, PifId id, uint8_t addr, void *p_client);
+PifI2cDevice *pifI2cPort_AddDevice(PifI2cPort *p_owner, PifId id, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Unregisters a device from the port.
@@ -174,12 +174,12 @@ BOOL pifI2cPort_RemoveDevice(PifI2cPort* p_owner, PifI2cDevice* p_device);
  *        same descriptor, set up anew, so it is only good until the next call.
  * @param p_owner Pointer to the port that performs the transaction.
  * @param addr 7-bit slave address of the temporary target.
- * @param p_client User-defined client pointer associated with the temporary device.
+ * @param p_context Context associated with the temporary device.
  * @return Pointer to the temporary device descriptor, or `NULL` with pif_error set to
  *         E_INVALID_STATE while a transfer from pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() made
  *         with it still holds the port.
  */
-PifI2cDevice* pifI2cPort_TemporaryDevice(PifI2cPort* p_owner, uint8_t addr, void *p_client);
+PifI2cDevice *pifI2cPort_TemporaryDevice(PifI2cPort *p_owner, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Signals completion of an asynchronous I2C transfer. Ignored when no transfer is running,

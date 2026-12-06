@@ -51,7 +51,7 @@ static PifRcCrsfFrame _processFrame(PifRcCrsf* p_owner)
 		p_owner->parent._last_frame_time = pif_cumulative_timer1ms;
 		p_owner->parent._failsafe = FALSE;
 		if (p_owner->parent.__evt_receive) {
-			(*p_owner->parent.__evt_receive)(&p_owner->parent, channel, p_owner->parent.__p_issuer);
+			(*p_owner->parent.__evt_receive)(&p_owner->parent, channel, p_owner->parent.__p_context);
 		}
 		return CRSF_FRAME_CHANNELS;
 	}
@@ -113,13 +113,13 @@ static PifRcCrsfFrame _parsingPacket(PifRcCrsf* p_owner, uint8_t data)
 
 /**
  * @brief Parses the bytes the UART has.
- * @param p_client Pointer to the instance registered as UART client.
+ * @param p_context Context castable to the instance attached to the UART.
  * @param act_receive_data UART receive function used to pull available bytes.
  * @return TRUE when a frame was completed or one is still being received; otherwise FALSE.
  */
-static BOOL _evtParsing(void* p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifRcCrsf* p_owner = (PifRcCrsf*)p_client;
+	PifRcCrsf *p_owner = (PifRcCrsf*)p_context;
 	uint8_t data;
 	BOOL rtn = FALSE;
 

@@ -39,9 +39,9 @@ static void _intReset(void)
     s_int_power_cut = FALSE;
 }
 
-static BOOL _intRead(void *p_client, uint32_t addr, uint8_t *p_data, size_t size)
+static BOOL _intRead(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size)
 {
-    (void)p_client;
+    (void)p_context;
 
     if (addr < INT_EMU_BASE || addr + size > INT_EMU_BASE + INT_EMU_SIZE) {
         s_int_broken = TRUE;
@@ -52,11 +52,11 @@ static BOOL _intRead(void *p_client, uint32_t addr, uint8_t *p_data, size_t size
     return TRUE;
 }
 
-static BOOL _intProgram(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size)
+static BOOL _intProgram(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size)
 {
     uint32_t offset, i;
 
-    (void)p_client;
+    (void)p_context;
 
     if (addr < INT_EMU_BASE || addr + size > INT_EMU_BASE + INT_EMU_SIZE ||
             (addr - INT_EMU_BASE) % INT_EMU_PROGRAM || size % INT_EMU_PROGRAM || !size) {
@@ -84,11 +84,11 @@ static BOOL _intProgram(void *p_client, uint32_t addr, const uint8_t *p_data, si
     return TRUE;
 }
 
-static BOOL _intErase(void *p_client, uint32_t addr)
+static BOOL _intErase(PifContext *p_context, uint32_t addr)
 {
     uint32_t offset;
 
-    (void)p_client;
+    (void)p_context;
 
     if (addr < INT_EMU_BASE || addr + INT_EMU_PAGE > INT_EMU_BASE + INT_EMU_SIZE ||
             (addr - INT_EMU_BASE) % INT_EMU_PAGE) {
@@ -107,18 +107,18 @@ static BOOL _intErase(void *p_client, uint32_t addr)
 static const PifLittlefsOps s_int_ops = { _intRead, _intProgram, _intErase };
 
 
-static BOOL _framRead(void *p_client, uint32_t addr, uint8_t *p_data, size_t size)
+static BOOL _framRead(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size)
 {
-    (void)p_client;
+    (void)p_context;
 
     if (addr + size > FRAM_EMU_SIZE) return FALSE;
     memcpy(p_data, s_fram_media + addr, size);
     return TRUE;
 }
 
-static BOOL _framWrite(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size)
+static BOOL _framWrite(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size)
 {
-    (void)p_client;
+    (void)p_context;
 
     if (addr + size > FRAM_EMU_SIZE) return FALSE;
     // Written in place: a byte takes whatever is written over it, with no erase and no rule about bits.

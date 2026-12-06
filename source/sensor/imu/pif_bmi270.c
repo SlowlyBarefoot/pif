@@ -158,11 +158,11 @@ BOOL pifBmi270_Config(PifBmi270* p_owner, PifId id, PifImuSensor* p_imu_sensor)
 
 	p_imu_sensor->__gyro_info.align = IMUS_ALIGN_CW0_DEG;
 	p_imu_sensor->__gyro_info.read = (PifImuSensorRead)pifBmi270_ReadGyro;
-	p_imu_sensor->__gyro_info.p_issuer = p_owner;
+	p_imu_sensor->__gyro_info.p_context = p_owner;
 
 	p_imu_sensor->__accel_info.align = IMUS_ALIGN_CW0_DEG;
 	p_imu_sensor->__accel_info.read = (PifImuSensorRead)pifBmi270_ReadAccel;
-	p_imu_sensor->__accel_info.p_issuer = p_owner;
+	p_imu_sensor->__accel_info.p_context = p_owner;
 
     pifImuSensor_ResetGyroCalibration(p_imu_sensor);
     return TRUE;

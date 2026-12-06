@@ -2,16 +2,16 @@
 #include "sensor/pif_sensor.h"
 
 
-void pifSensor_AttachEvtChange(PifSensor *p_owner, PifEvtSensorChange evt_change, PifIssuerP p_issuer)
+void pifSensor_AttachEvtChange(PifSensor *p_owner, PifEvtSensorChange evt_change, PifContext *p_context)
 {
 	p_owner->__evt_change = evt_change;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 }
 
 void pifSensor_DetachEvtChange(PifSensor *p_owner)
 {
 	p_owner->__evt_change = NULL;
-	p_owner->__p_issuer = NULL;
+	p_owner->__p_context = NULL;
 }
 
 BOOL pifSensor_ChangeState(PifSensor *p_owner, SWITCH state, PifSensorValueP p_value)
@@ -20,7 +20,7 @@ BOOL pifSensor_ChangeState(PifSensor *p_owner, SWITCH state, PifSensorValueP p_v
 
 	p_owner->_curr_state = state;
 	if (p_owner->__evt_change) {
-		(*p_owner->__evt_change)(p_owner, state, p_value, p_owner->__p_issuer);
+		(*p_owner->__evt_change)(p_owner, state, p_value, p_owner->__p_context);
 	}
 	return TRUE;
 }

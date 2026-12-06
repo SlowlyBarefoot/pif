@@ -934,7 +934,7 @@ void pifTaskManager_ResetBlockTime()
 
 #endif
 
-PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, void *p_client, BOOL start)
+PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, PifContext *p_context, BOOL start)
 {
 	if (!evt_loop) {
         pif_error = E_INVALID_PARAM;
@@ -952,7 +952,7 @@ PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtT
 	if (!pifTask_SetParam(p_owner, mode, period)) goto fail;
 
     p_owner->__evt_loop = evt_loop;
-    p_owner->_p_client = p_client;
+    p_owner->_p_context = p_context;
     p_owner->_pause = (mode != TM_EXTERNAL) ? !start : TRUE;
     if (!s_it_current) s_it_current = pifObjArray_Begin(&s_tasks);
     return p_owner;
@@ -1032,14 +1032,14 @@ BOOL pifTaskManager_AddIsr(PifTaskIsr *p_isr, const char *name, uint16_t sample)
 
 #endif
 
-PifTaskTimer *pifTaskManager_AddTimer(PifEvtTaskTimer evt_timer, void *p_client)
+PifTaskTimer *pifTaskManager_AddTimer(PifEvtTaskTimer evt_timer, PifContext *p_context)
 {
 	PifObjArrayIterator it = pifObjArray_Add(&s_timers);
 	if (!it) return NULL;
 
 	PifTaskTimer *p_timer = (PifTaskTimer *)it->data;
 	p_timer->_evt_timer = evt_timer;
-	p_timer->_p_client = p_client;
+	p_timer->_p_context = p_context;
 	return p_timer;
 }
 
@@ -1095,7 +1095,7 @@ void pifTaskManager_Loop()
 		if (p_timer->_evt_timer &&
 				_fitsInSlack(PIF_TIMER_BLOCK_TIME(p_timer), slack, &p_timer->__skip_count, &p_timer->__skip_time,
 					p_timer->max_skip)) {
-			worked = (*p_timer->_evt_timer)(p_timer->_p_client);
+			worked = (*p_timer->_evt_timer)(p_timer->_p_context);
 			// The end of one callback is the start of the next, which keeps this to a single
 			// timer reading per callback.
 			now = (*pif_act_timer1us)();
@@ -1435,7 +1435,7 @@ static const char *_vcdTaskName(PifId id)
 	return NULL;
 }
 
-BOOL pifTaskManager_StartVcd(PifTaskVcd *p_owner, uint16_t count, PifTaskVcdGetRecord get_record, void *p_client,
+BOOL pifTaskManager_StartVcd(PifTaskVcd *p_owner, uint16_t count, PifTaskVcdGetRecord get_record, PifContext *p_context,
 		const char *p_version, const char *p_timescale)
 {
 	if (!count || !get_record || !p_version || !p_timescale) {
@@ -1445,11 +1445,11 @@ BOOL pifTaskManager_StartVcd(PifTaskVcd *p_owner, uint16_t count, PifTaskVcdGetR
 
 	memset(p_owner, 0, sizeof(PifTaskVcd));
 	p_owner->__get_record = get_record;
-	p_owner->__p_client = p_client;
+	p_owner->__p_context = p_context;
 	p_owner->__p_version = p_version;
 	p_owner->__p_timescale = p_timescale;
 	p_owner->__count = count;
-	if (!(*get_record)(0, &p_owner->__first, p_client)) {
+	if (!(*get_record)(0, &p_owner->__first, p_context)) {
 		p_owner->__stage = TV_DONE;
 		pif_error = E_INVALID_STATE;
 		return FALSE;
@@ -1538,7 +1538,7 @@ uint16_t pifTaskManager_GetVcdLine(PifTaskVcd *p_owner, char *p_line, uint16_t s
 				break;
 			}
 			if (p_owner->__record) p_owner->__previous = p_owner->__current;
-			if (!(*p_owner->__get_record)(p_owner->__record, &p_owner->__current, p_owner->__p_client)) {
+			if (!(*p_owner->__get_record)(p_owner->__record, &p_owner->__current, p_owner->__p_context)) {
 				// The rest is gone, so the file ends with what it has.
 				p_owner->__count = p_owner->__record;
 				p_owner->__stage = TV_FOOTER;

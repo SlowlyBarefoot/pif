@@ -436,12 +436,12 @@ static void _event(const char *p_text)
     }
 }
 
-static BOOL _evtStart(void *p_client)
+static BOOL _evtStart(PifContext *p_context)
 {
     const PifCollectSignalChannel *p_channel;
     char text[32];
 
-    _event(p_client == &s_events ? "start" : "start?");
+    _event(p_context == &s_events ? "start" : "start?");
     // The channels of the capture and their values at the start.
     for (p_channel = pifCollectSignal_GetFirstChannel(); p_channel; p_channel = pifCollectSignal_GetNextChannel(p_channel)) {
         if (!pifCollectSignal_IsCapturing(p_channel)) continue;
@@ -452,19 +452,19 @@ static BOOL _evtStart(void *p_client)
     return !s_backend_refuse;
 }
 
-static void _evtChange(void *p_client, const PifCollectSignalChannel *p_channel, uint32_t value)
+static void _evtChange(PifContext *p_context, const PifCollectSignalChannel *p_channel, uint32_t value)
 {
     char text[32];
 
-    (void)p_client;
+    (void)p_context;
     snprintf(text, sizeof(text), "%lu:%s=%lx;", (unsigned long)pif_cumulative_timer1ms, p_channel->_name,
             (unsigned long)value);
     _event(text);
 }
 
-static void _evtStop(void *p_client)
+static void _evtStop(PifContext *p_context)
 {
-    (void)p_client;
+    (void)p_context;
     _event("stop;");
 }
 

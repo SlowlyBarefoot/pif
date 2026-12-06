@@ -2,19 +2,19 @@
 #include "sensor/baro/pif_dps310_spi.h"
 
 
-BOOL pifDps310Spi_Detect(PifSpiPort* p_spi, void *p_client)
+BOOL pifDps310Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 {
 	uint8_t data;
 	PifSpiDevice* p_device;
 
-    p_device = pifSpiPort_TemporaryDevice(p_spi, p_client);
+    p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
 
 	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, DPS310_REG_PRODUCT_ID, &data)) return FALSE;
 	if (data != DPS310_PRODUCT_ID_CONST) return FALSE;
 	return TRUE;
 }
 
-BOOL pifDps310Spi_Init(PifDps310* p_owner, PifId id, PifSpiPort* p_spi, void *p_client)
+BOOL pifDps310Spi_Init(PifDps310 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context)
 {
 	PifSpiDevice *p_device;
 
@@ -25,7 +25,7 @@ BOOL pifDps310Spi_Init(PifDps310* p_owner, PifId id, PifSpiPort* p_spi, void *p_
 
 	memset(p_owner, 0, sizeof(PifDps310));
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_client);
+    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 

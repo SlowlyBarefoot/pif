@@ -162,7 +162,7 @@ static void _endCycle(PifSensorModulated* p_owner)
  */
 static uint32_t _doTask(PifTask* p_task)
 {
-	PifSensorModulated* p_owner = (PifSensorModulated*)p_task->_p_client;
+	PifSensorModulated *p_owner = (PifSensorModulated*)p_task->_p_context;
 	uint32_t delay;
 
 	if (!p_owner->__running) return 0;

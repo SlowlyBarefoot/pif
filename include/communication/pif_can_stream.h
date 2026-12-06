@@ -38,7 +38,7 @@ typedef struct StPifCanStream
 
 	// Private Member Variable
 	PifCanClient __can_client;			///< Added to _p_can.
-	void *__p_client;
+	PifContext *__p_context;
 	PifEvtTransportParsing __evt_parsing;
 	PifEvtTransportSending __evt_sending;
 	PifCanFrame __tx_frame;				///< Bytes written but not queued yet.

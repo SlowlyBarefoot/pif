@@ -178,7 +178,7 @@ extern "C" {
  * @param id Unique object identifier. Use `PIF_ID_AUTO` to assign one automatically.
  * @param p_port I2C port the panel is on.
  * @param addr 7-bit I2C slave address of the panel, `PIF_SSD1306_I2C_ADDR` for a GM009605.
- * @param p_client User-defined pointer passed to lower I2C layers.
+ * @param p_context User-defined pointer passed to lower I2C layers.
  * @param chip Which controller the panel carries.
  * @param width Columns of the panel, 1 to `SSD1306_WIDTH`, or to `SH1106_WIDTH` on an SH1106. A GM009605 and a
  *        1.3 inch SH1106 module both have `SSD1306_WIDTH`; what an SH1106 panel of fewer columns than its frame
@@ -186,7 +186,7 @@ extern "C" {
  * @param height Rows of the panel: 16, 32 or `SSD1306_HEIGHT`. Both modules have `SSD1306_HEIGHT`.
  * @return `TRUE` if initialization succeeds, otherwise `FALSE` with pif_error set.
  */
-BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, void *p_client,
+BOOL pifSsd1306_Init(PifSsd1306 *p_owner, PifId id, PifI2cPort *p_port, uint8_t addr, PifContext *p_context,
 		PifSsd1306Chip chip, uint8_t width, uint8_t height);
 
 /**

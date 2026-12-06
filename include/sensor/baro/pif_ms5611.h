@@ -131,10 +131,10 @@ extern "C" {
  * @param id Instance ID, or PIF_ID_AUTO.
  * @param p_i2c I2C port the device is on.
  * @param addr Device address on the bus.
- * @param p_client Client pointer handed to the port functions of the device.
+ * @param p_context Context handed to the port functions of the device.
  * @return TRUE on success, FALSE on failure.
  */
-BOOL pifMs5611_Init(PifMs5611* p_owner, PifId id, PifI2cPort* p_i2c, uint8_t addr, void *p_client);
+BOOL pifMs5611_Init(PifMs5611 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t addr, PifContext *p_context);
 
 /**
  * @brief Removes the task or the timer of the sensor, if any, and its device from the port.

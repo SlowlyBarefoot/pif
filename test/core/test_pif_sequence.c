@@ -39,11 +39,11 @@ static uint32_t s_default_us;
 static int s_runs;
 
 
-PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, void *p_client, BOOL start)
+PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtTaskLoop evt_loop, PifContext *p_context, BOOL start)
 {
     memset(&s_task, 0, sizeof(s_task));
     s_task._mode = mode;
-    s_task._p_client = p_client;
+    s_task._p_context = p_context;
     s_task._pause = !start;
     s_loop = evt_loop;
     s_default_us = period;

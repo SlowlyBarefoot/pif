@@ -46,7 +46,7 @@ static uint16_t _processFalling(PifRcPwm* p_owner, uint8_t channel, uint32_t tim
 			p_parent->_good_frames++;
 			p_parent->_last_frame_time = pif_cumulative_timer1ms;
 			if (p_parent->__evt_receive) {
-				(*p_parent->__evt_receive)(p_parent, p_owner->__p_channel, p_parent->__p_issuer);
+				(*p_parent->__evt_receive)(p_parent, p_owner->__p_channel, p_parent->__p_context);
 			}
 		}
 		p_owner->__frame_error = FALSE;

@@ -183,15 +183,15 @@ typedef struct StPifCollectSignalBackend
 {
 	/// Called by pifCollectSignal_Start() once the channels of the capture are fixed. Returning FALSE
 	/// refuses the start.
-	BOOL (*evt_start)(void *p_client);
+	BOOL (*evt_start)(PifContext *p_context);
 	/// A change of a channel of the capture. Called from where pifCollectSignal_Put() is, which may be
 	/// an interrupt.
-	void (*evt_change)(void *p_client, const PifCollectSignalChannel *p_channel, uint32_t value);
+	void (*evt_change)(PifContext *p_context, const PifCollectSignalChannel *p_channel, uint32_t value);
 	/// Called by pifCollectSignal_Stop().
-	void (*evt_stop)(void *p_client);
+	void (*evt_stop)(PifContext *p_context);
 	/// A change with tags (pifCollectSignal_PutTagged(), PIF_USE_TAG). NULL: the value goes to evt_change and the
 	/// tags are dropped. Called from where pifCollectSignal_PutTagged() is, which may be an interrupt.
-	void (*evt_change_tagged)(void *p_client, const PifCollectSignalChannel *p_channel, uint32_t value,
+	void (*evt_change_tagged)(PifContext *p_context, const PifCollectSignalChannel *p_channel, uint32_t value,
 			const uint32_t *p_tags, uint8_t count);
 } PifCollectSignalBackend;
 
@@ -414,10 +414,10 @@ uint32_t pifCollectSignal_GetDropCount();
  * @brief Sends the captures to a backend instead of the VCD output, or back to it. Not allowed during
  *        a capture or a transfer. pifCollectSignal_Init() and pifCollectSignal_Clear() detach it.
  * @param p_backend Backend that stays valid while it is attached, or NULL to detach it.
- * @param p_client Passed to the functions of the backend.
+ * @param p_context Passed to the functions of the backend.
  * @return TRUE on success, otherwise FALSE.
  */
-BOOL pifCollectSignal_AttachBackend(const PifCollectSignalBackend *p_backend, void *p_client);
+BOOL pifCollectSignal_AttachBackend(const PifCollectSignalBackend *p_backend, PifContext *p_context);
 
 /**
  * @brief Gets the first channel added, to walk them all with pifCollectSignal_GetNextChannel().

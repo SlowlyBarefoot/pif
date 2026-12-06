@@ -23,7 +23,7 @@ static int _read(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, v
 {
 	PifLittlefs *p_owner = (PifLittlefs *)c->context;
 
-	return (*p_owner->__p_ops->read)(p_owner->_p_client, _address(c, block, off), (uint8_t*)buffer, size) ?
+	return (*p_owner->__p_ops->read)(p_owner->_p_context, _address(c, block, off), (uint8_t*)buffer, size) ?
 			LFS_ERR_OK : LFS_ERR_IO;
 }
 
@@ -31,7 +31,7 @@ static int _prog(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, c
 {
 	PifLittlefs *p_owner = (PifLittlefs *)c->context;
 
-	return (*p_owner->__p_ops->program)(p_owner->_p_client, _address(c, block, off), (const uint8_t*)buffer, size) ?
+	return (*p_owner->__p_ops->program)(p_owner->_p_context, _address(c, block, off), (const uint8_t*)buffer, size) ?
 			LFS_ERR_OK : LFS_ERR_IO;
 }
 
@@ -41,7 +41,7 @@ static int _erase(const struct lfs_config *c, lfs_block_t block)
 
 	// A medium written in place has nothing to erase: littlefs programs over what is there.
 	if (!p_owner->__p_ops->erase) return LFS_ERR_OK;
-	return (*p_owner->__p_ops->erase)(p_owner->_p_client, _address(c, block, 0)) ? LFS_ERR_OK : LFS_ERR_IO;
+	return (*p_owner->__p_ops->erase)(p_owner->_p_context, _address(c, block, 0)) ? LFS_ERR_OK : LFS_ERR_IO;
 }
 
 static int _sync(const struct lfs_config *c)
@@ -52,7 +52,7 @@ static int _sync(const struct lfs_config *c)
 	return LFS_ERR_OK;
 }
 
-BOOL pifLittlefs_Init(PifLittlefs *p_owner, void *p_client, const PifLittlefsOps *p_ops, uint32_t base,
+BOOL pifLittlefs_Init(PifLittlefs *p_owner, PifContext *p_context, const PifLittlefsOps *p_ops, uint32_t base,
 		uint32_t size, uint32_t block_size, uint16_t program_size, uint16_t cache_size)
 {
 	if (!p_owner || !p_ops || !p_ops->read || !p_ops->program) {
@@ -74,7 +74,7 @@ BOOL pifLittlefs_Init(PifLittlefs *p_owner, void *p_client, const PifLittlefsOps
 	}
 
 	memset(p_owner, 0, sizeof(PifLittlefs));
-	p_owner->_p_client = p_client;
+	p_owner->_p_context = p_context;
 	p_owner->_base = base;
 	p_owner->_size = size;
 	p_owner->__p_ops = p_ops;

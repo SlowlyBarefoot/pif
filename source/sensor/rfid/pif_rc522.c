@@ -194,7 +194,7 @@ static BOOL _mifareTwoStep(PifRc522 *p_owner, uint8_t command, uint8_t block_add
  */
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifRc522 *p_owner = (PifRc522 *)p_task->_p_client;
+	PifRc522 *p_owner = (PifRc522 *)p_task->_p_context;
 	PifRc522Uid uid;
 	uint8_t atqa[2], size = sizeof(atqa);
 

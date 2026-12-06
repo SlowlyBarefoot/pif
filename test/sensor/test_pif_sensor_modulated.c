@@ -88,10 +88,10 @@ static void _evtCycle(PifSensorModulated* p_owner)
     if (s_stop_on_cycle) pifSensorModulated_Stop(p_owner);
 }
 
-static void _evtChange(PifSensor* p_owner, SWITCH state, PifSensorValueP p_value, PifIssuerP p_issuer)
+static void _evtChange(PifSensor *p_owner, SWITCH state, PifSensorValueP p_value, PifContext *p_context)
 {
     (void)p_owner;
-    (void)p_issuer;
+    (void)p_context;
     s_events++;
     s_event_state = state;
     s_event_level = p_value ? *(int32_t*)p_value : 0;

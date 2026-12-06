@@ -68,7 +68,7 @@ static void _keyPressed(PifVs1838b *p_owner)
 	p_owner->__repeat = 0;
 	p_owner->__held_time = pif_cumulative_timer1ms;
 	if (p_owner->__held && p_owner->__p_key_hook->evt_pressed) {
-		(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_issuer, p_owner->__held);
+		(*p_owner->__p_key_hook->evt_pressed)(p_owner->__p_context, p_owner->__held);
 	}
 }
 
@@ -88,7 +88,7 @@ static void _keyRepeat(PifVs1838b *p_owner)
 	if (elapsed < due) return;
 
 	if (p_owner->__repeat < 0xFFFF) p_owner->__repeat++;
-	(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_issuer, p_owner->__held, p_owner->__repeat);
+	(*p_owner->__p_key_hook->evt_repeated)(p_owner->__p_context, p_owner->__held, p_owner->__repeat);
 }
 
 #endif	// PIF_USE_VS1838B_KEY_HOOK
@@ -220,7 +220,7 @@ static void _processRaw(PifVs1838b *p_owner)
  */
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifVs1838b *p_owner = (PifVs1838b *)p_task->_p_client;
+	PifVs1838b *p_owner = (PifVs1838b *)p_task->_p_context;
 	PifVs1838bCode code;
 
 	while (p_owner->__tail != p_owner->__head) {
@@ -411,7 +411,7 @@ BOOL pifVs1838b_AttachRawBuffer(PifVs1838b *p_owner, uint16_t *p_buffer, uint8_t
 
 #ifdef PIF_USE_VS1838B_KEY_HOOK
 
-BOOL pifVs1838b_AttachKeyHook(PifVs1838b *p_owner, PifKeyHook *p_key_hook, PifIssuerP p_issuer,
+BOOL pifVs1838b_AttachKeyHook(PifVs1838b *p_owner, PifKeyHook *p_key_hook, PifContext *p_context,
 		const PifVs1838bKey *p_keymap, uint8_t count)
 {
 	if (!p_owner || (p_key_hook && (!p_keymap || !count))) {
@@ -420,7 +420,7 @@ BOOL pifVs1838b_AttachKeyHook(PifVs1838b *p_owner, PifKeyHook *p_key_hook, PifIs
 	}
 
 	p_owner->__p_key_hook = p_key_hook;
-	p_owner->__p_issuer = p_issuer;
+	p_owner->__p_context = p_context;
 	p_owner->__p_keymap = p_key_hook ? p_keymap : NULL;
 	p_owner->__keymap_count = p_key_hook ? count : 0;
 	p_owner->__held = 0;

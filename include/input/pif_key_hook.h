@@ -12,7 +12,7 @@
  *     pifKeypad_AttachKeyHook(&g_keypad, pifMenuKey_KeyHook(&s_menu_key), &s_menu_key);
  *     pifJoystick_AttachKeyHook(&g_joystick, pifMenuKey_KeyHook(&s_menu_key), &s_menu_key, UI_KEYMAP);
  *
- * p_issuer is the reader's own, handed back with every event, so one set of handlers serves as many
+ * p_context is the reader's own, handed back with every event, so one set of handlers serves as many
  * readers as a product has.
  *
  * **A source attached here keeps its own events.** A keypad still raises evt_pressed for whatever else
@@ -35,18 +35,18 @@
 
 /**
  * @brief Reports that a key went down.
- * @param p_issuer What the source was given when the hook was attached to it.
+ * @param p_context What the source was given when the hook was attached to it.
  * @param ch The character of the key.
  */
-typedef void (*PifEvtKeyPressed)(PifIssuerP p_issuer, char ch);
+typedef void (*PifEvtKeyPressed)(PifContext *p_context, char ch);
 
 /**
  * @brief Reports a repeat of a key while it is held.
- * @param p_issuer What the source was given when the hook was attached to it.
+ * @param p_context What the source was given when the hook was attached to it.
  * @param ch The character of the key.
  * @param count 1 for the first repeat, then 2, 3 and so on. It stops at 65535.
  */
-typedef void (*PifEvtKeyRepeated)(PifIssuerP p_issuer, char ch, uint16_t count);
+typedef void (*PifEvtKeyRepeated)(PifContext *p_context, char ch, uint16_t count);
 
 
 /**

@@ -74,7 +74,7 @@ static PifRcIbusFrame _processFrame(PifRcIbus *p_owner)
 			channel[PIF_IBUS_CHANNEL_COUNT + k] = (word[3 * k] >> 12) | ((word[3 * k + 1] >> 12) << 4) | ((word[3 * k + 2] >> 12) << 8);
 		}
 
-		if (p_owner->parent.__evt_receive) (*p_owner->parent.__evt_receive)(&p_owner->parent, channel, p_owner->parent.__p_issuer);
+		if (p_owner->parent.__evt_receive) (*p_owner->parent.__evt_receive)(&p_owner->parent, channel, p_owner->parent.__p_context);
 		return IBUS_FRAME_SERVO;
 	}
 
@@ -136,13 +136,13 @@ static PifRcIbusFrame _parsingPacket(PifRcIbus *p_owner, uint8_t data)
 
 /**
  * @brief Parses the bytes the UART has, dispatches the channel data and answers sensor requests.
- * @param p_client Pointer to the protocol receiver instance registered as UART client.
+ * @param p_context Context castable to the receiver attached to the UART.
  * @param act_receive_data UART receive function used to pull available bytes.
  * @return TRUE when a frame was completed or one is still being received; otherwise FALSE.
  */
-static BOOL _evtParsing(void *p_client, PifActTransportReceive act_receive_data)
+static BOOL _evtParsing(PifContext *p_context, PifActTransportReceive act_receive_data)
 {
-	PifRcIbus *p_owner = (PifRcIbus *)p_client;
+	PifRcIbus *p_owner = (PifRcIbus *)p_context;
 	PifRcIbusFrame frame;
 	uint8_t data;
 	BOOL rtn = FALSE;

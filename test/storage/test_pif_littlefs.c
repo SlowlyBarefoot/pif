@@ -30,19 +30,19 @@ static lfs_t s_lfs;
 
 
 // What an SPI NOR flash of pif_nor_flash gives littlefs: a read, a program and an erase of a sector.
-static BOOL _norRead(void *p_client, uint32_t addr, uint8_t *p_data, size_t size)
+static BOOL _norRead(PifContext *p_context, uint32_t addr, uint8_t *p_data, size_t size)
 {
-    return pifNorFlash_Read((PifNorFlash *)p_client, addr, p_data, size);
+    return pifNorFlash_Read((PifNorFlash *)p_context, addr, p_data, size);
 }
 
-static BOOL _norProgram(void *p_client, uint32_t addr, const uint8_t *p_data, size_t size)
+static BOOL _norProgram(PifContext *p_context, uint32_t addr, const uint8_t *p_data, size_t size)
 {
-    return pifNorFlash_Program((PifNorFlash *)p_client, addr, p_data, size);
+    return pifNorFlash_Program((PifNorFlash *)p_context, addr, p_data, size);
 }
 
-static BOOL _norErase(void *p_client, uint32_t addr)
+static BOOL _norErase(PifContext *p_context, uint32_t addr)
 {
-    return pifNorFlash_EraseSector((PifNorFlash *)p_client, addr);
+    return pifNorFlash_EraseSector((PifNorFlash *)p_context, addr);
 }
 
 static const PifLittlefsOps s_nor_ops = { _norRead, _norProgram, _norErase };

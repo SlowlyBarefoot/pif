@@ -55,11 +55,11 @@ extern "C" {
  * @param top_y Raw touch value at the top edge.
  * @param bottom_y Raw touch value at the bottom edge.
  * @param p_port SPI port used to communicate with the TSC2046.
- * @param p_client User SPI client context passed to the SPI device.
+ * @param p_context Context passed to the SPI device.
  * @param act_pen Callback that returns `TRUE` while the panel is pressed (PENIRQ low).
  * @return `TRUE` if initialization succeeds, otherwise `FALSE`.
  */
-BOOL pifTsc2046_Init(PifTsc2046* p_owner, PifId id, PifTftLcd* p_lcd, int16_t left_x, int16_t right_x, int16_t top_y, int16_t bottom_y, PifSpiPort* p_port, void *p_client, PifActTsc2046Pen act_pen);
+BOOL pifTsc2046_Init(PifTsc2046 *p_owner, PifId id, PifTftLcd *p_lcd, int16_t left_x, int16_t right_x, int16_t top_y, int16_t bottom_y, PifSpiPort *p_port, PifContext *p_context, PifActTsc2046Pen act_pen);
 
 /**
  * @brief Removes the SPI device associated with the TSC2046 instance.

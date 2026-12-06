@@ -109,7 +109,7 @@ BOOL pifMenuKey_Init(PifMenuKey *p_owner, PifId id, const char *p_keymap);
  * @brief The hook a source of keys is attached to.
  *
  * It is what pifKeypad_AttachKeyHook() and pifJoystick_AttachKeyHook() are given, along with the instance
- * itself as the issuer.
+ * itself as the context.
  */
 PIF_STATIC_INLINE PifKeyHook *pifMenuKey_KeyHook(PifMenuKey *p_owner) { return &p_owner->_key_hook; }
 

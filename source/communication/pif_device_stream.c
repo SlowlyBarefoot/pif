@@ -84,7 +84,7 @@ static BOOL _parse(PifDeviceStream *p_owner)
 
 	// Bounded, in case a client reports progress without reading anything.
 	for (i = 0; i < 16 && p_owner->__rx_pos < p_owner->__rx_len; i++) {
-		if (!(*p_owner->__evt_parsing)(p_owner->__p_client, _actReceive)) break;
+		if (!(*p_owner->__evt_parsing)(p_owner->__p_context, _actReceive)) break;
 	}
 	return p_owner->__rx_pos >= p_owner->__rx_len;
 }
@@ -105,7 +105,7 @@ static BOOL _send(PifDeviceStream *p_owner)
 		// A client may answer without writing while it moves on to its next message, so it is asked
 		// again while it says it has more. Bounded, in case it never says it is done.
 		for (i = 0; i < 16 && p_owner->__tx_len < p_owner->__tx_size; i++) {
-			if (!(*p_owner->__evt_sending)(p_owner->__p_client, _actSend)) break;
+			if (!(*p_owner->__evt_sending)(p_owner->__p_context, _actSend)) break;
 		}
 	}
 	if (!p_owner->__tx_len || !p_protocol->__p_ops->write) return TRUE;
@@ -119,7 +119,7 @@ static BOOL _send(PifDeviceStream *p_owner)
 
 static uint32_t _doTask(PifTask *p_task)
 {
-	PifDeviceStream *p_owner = p_task->_p_client;
+	PifDeviceStream *p_owner = p_task->_p_context;
 	BOOL was_running = p_owner->__running;
 
 	if (!_poll(p_owner)) return RECHECK_PERIOD1US;
@@ -149,14 +149,14 @@ static uint32_t _doTask(PifTask *p_task)
 	return 0;
 }
 
-static void _evtAttachClient(PifTransport *p_transport, void *p_client, PifEvtTransportParsing evt_parsing,
+static void _evtAttachClient(PifTransport *p_transport, PifContext *p_context, PifEvtTransportParsing evt_parsing,
 		PifEvtTransportSending evt_sending, PifEvtTransportAbortRx evt_abort_rx)
 {
 	PifDeviceStream *p_owner = (PifDeviceStream *)p_transport;
 
 	p_owner->__rx_pos = p_owner->__rx_len = 0;
 	p_owner->__tx_len = 0;
-	p_owner->__p_client = p_client;
+	p_owner->__p_context = p_context;
 	p_owner->__evt_parsing = evt_parsing;
 	p_owner->__evt_sending = evt_sending;
 	p_owner->__evt_abort_rx = evt_abort_rx;
@@ -170,7 +170,7 @@ static void _evtDetachClient(PifTransport *p_transport)
 	p_owner->__evt_parsing = NULL;
 	p_owner->__evt_sending = NULL;
 	p_owner->__evt_abort_rx = NULL;
-	p_owner->__p_client = NULL;
+	p_owner->__p_context = NULL;
 	p_owner->__rx_pos = p_owner->__rx_len = 0;
 	p_owner->__tx_len = 0;
 	p_owner->__more = FALSE;
@@ -286,5 +286,5 @@ void pifDeviceStream_TakeTx(PifDeviceStream *p_owner, uint16_t size)
 void pifDeviceStream_AbortRx(PifDeviceStream *p_owner)
 {
 	p_owner->__rx_pos = p_owner->__rx_len = 0;
-	if (p_owner->__evt_abort_rx) (*p_owner->__evt_abort_rx)(p_owner->__p_client);
+	if (p_owner->__evt_abort_rx) (*p_owner->__evt_abort_rx)(p_owner->__p_context);
 }
