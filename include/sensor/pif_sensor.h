@@ -3,8 +3,8 @@
  * @file pif_sensor.h
  * @brief Base of the digital sensors: a state that turns ON or OFF, reported by a change event.
  *
- * PifSensorSwitch, PifSensorThreshold and PifMax31855 embed a PifSensor as their first member, so the motor and
- * input modules take any of them through a PifSensor pointer.
+ * PifSensorSwitch, PifSensorThreshold, PifSoundLevel, PifSoundTone and PifMax31855 embed a PifSensor as their first
+ * member, so the motor and input modules take any of them through a PifSensor pointer.
  */
 #ifndef PIF_SENSOR_H
 #define PIF_SENSOR_H
@@ -16,6 +16,8 @@
 /// The value that a change event points to depends on the sensor, and is valid only during the event:
 ///   PifSensorSwitch     NULL
 ///   PifSensorThreshold  int32_t*, the level that crossed the threshold
+///   PifSoundLevel       int32_t*, the envelope that crossed the threshold
+///   PifSoundTone        float*, the frequency of the strongest bin, in hertz
 ///   PifMax31855         double*, the temperature in degree Celsius
 typedef void* PifSensorValueP;
 

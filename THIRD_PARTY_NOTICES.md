@@ -107,6 +107,22 @@ IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### VL53L1X device constants
+
+- Files: `include/sensor/range/pif_vl53l1x.h`, `source/sensor/range/pif_vl53l1x.c`
+- Origin: ST VL53L1X ultra lite driver (STSW-IMG009),
+  https://www.st.com/en/embedded-software/stsw-img009.html
+- License: BSD-3-Clause (`LICENSES/BSD-3-Clause.txt`)
+- Copyright (c) STMicroelectronics
+
+ST publishes no register map for the VL53L1X: the datasheet describes the part
+but not the registers it is driven through. The register addresses, the
+configuration block the device has to be given before it can range, the
+settings and the timing budget tables of the two distance modes, and the table
+that turns the status of the device into a range status therefore come from
+that driver. The driver itself - its structure, its task, its error handling
+and everything else in these two files - is written for PIF.
+
 ### DPS310 driver
 
 - Files: `include/sensor/baro/pif_dps310.h`, `source/sensor/baro/pif_dps310.c`

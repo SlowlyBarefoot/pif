@@ -103,7 +103,10 @@
 //#define PIF_COLLECT_SIGNAL_SEQUENCE
 //#define PIF_COLLECT_SIGNAL_SERVO
 //#define PIF_COLLECT_SIGNAL_SOLENOID
+//#define PIF_COLLECT_SIGNAL_SOUND_LEVEL
+//#define PIF_COLLECT_SIGNAL_SOUND_TONE
 //#define PIF_COLLECT_SIGNAL_UART
+//#define PIF_COLLECT_SIGNAL_VL53L1X
 //#define PIF_COLLECT_SIGNAL_VS1838B
 
 // Characters of text a transfer task pass hands to pifLog at most, beyond the line it is on.
@@ -438,6 +441,20 @@
 //#define PIF_SOLENOID_MAX_COUNT			16
 
 
+// -------- pifSoundLevel ------------------------
+
+// Level in tenths of a decibel that pifSoundLevel_ToDb() returns for silence, and that
+// pifSoundLevel_FromDb() turns back into an amplitude of 0.
+//#define PIF_SOUND_LEVEL_DB_MIN			(-1200)
+
+
+// -------- pifSoundTone -------------------------
+
+// Damping of the sliding DFT the tone detector keeps, above 0 and at most 1. Slightly below 1 keeps
+// float rounding from building up; 1 is the exact DFT.
+//#define PIF_SOUND_TONE_DAMPING			0.9999f
+
+
 // -------- pifSsd1306 ---------------------------
 
 // How long pifSsd1306_Begin() waits at its end for the charge pump of the panel to reach its voltage, as the
@@ -595,6 +612,17 @@
 
 // Baud rate of the UART of pif_usb_cdc, which only the periods of its tasks follow.
 //#define PIF_USB_CDC_BAUDRATE				10000000UL
+
+
+// -------- pifVl53l1x ---------------------------
+
+// How long (ms) pifVl53l1x_Init() waits for the firmware of the device to boot, which takes 1.2ms after the
+// supply is up. 0 for a platform that waits for the device elsewhere.
+//#define PIF_VL53L1X_BOOT_TIMEOUT_MS		50
+
+// How long (ms) pifVl53l1x_Init() waits for the one measurement that calibrates the part, which runs with the
+// timing budget of the configuration block, about 100ms. 0 as above.
+//#define PIF_VL53L1X_CALIBRATION_TIMEOUT_MS	500
 
 
 // -------- pifVs1838b ---------------------------

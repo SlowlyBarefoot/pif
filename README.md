@@ -285,6 +285,7 @@ Some modules were influenced by these projects.
 - bmp280: https://github.com/MartinL1/BMP280_DEV
 - bmp280 reference: https://github.com/multiwii/baseflight
 - rc522: NXP MFRC522 data sheet and the ISO/IEC 14443-3 Type A anticollision loop (written from the specifications)
+- vl53l1x: ST VL53L1X ultra lite driver (STSW-IMG009), https://www.st.com/en/embedded-software/stsw-img009.html, for the device constants ST publishes nowhere else; see `THIRD_PARTY_NOTICES.md`
 
 ### Sound
 

@@ -33,11 +33,12 @@ else
   RUN   = $1
 endif
 
-NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
+NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_vl53l1x test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
            test_pif_dot_matrix test_pif_fnd test_pif_led test_pif_graphics test_pif_graphics_nofont test_pif_ssd1306 test_pif_tft_lcd test_pif_max7456 test_pif_modbus test_pif_modbus_nolog test_pif_rc_serial \
            test_pif_nor_flash test_pif_nor_flash_ext test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
            test_pif_printf test_pif_printf_nofloat test_pif_ring_buffer_nolock test_pif_modbus_slave_min \
            test_pif_task_manager_nort test_pif_crc test_pif_pid_control_cs test_pif_motion_profile \
+           test_pif_sound_level test_pif_sound_tone \
            test_pif_crc_table test_pif_keypad test_pif_joystick test_pif_joystick_min test_pif_vs1838b test_pif_vs1838b_min test_pif_menu_key test_pif_menu_control test_pif_menu_control_min test_pif_menu_control_list \
            test_pif_menu_control_edit test_pif_menu_text test_pif_log \
            test_pif_log_cmd \
@@ -96,6 +97,12 @@ HMC5883_SRC := sensor/test_pif_hmc5883.c $(ROOT)/source/sensor/mag/pif_hmc5883.c
                $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c) \
                $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
 HMC5883_DEP := $(ROOT)/include/sensor/mag/pif_hmc5883.h sensor/hmc5883_emu.h
+# test_pif_vl53l1x.c includes pif_vl53l1x.c itself to run its reading task directly.
+VL53L1X_SRC := sensor/test_pif_vl53l1x.c \
+               $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c) \
+               $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
+VL53L1X_DEP := $(ROOT)/source/sensor/range/pif_vl53l1x.c $(ROOT)/include/sensor/range/pif_vl53l1x.h \
+               sensor/vl53l1x_emu.h
 # The three chips of a GY-86 in memory, the magnetometer behind the auxiliary bus of the MPU-6050.
 GY86_SRC := sensor/test_pif_gy86.c \
             $(addprefix $(ROOT)/source/sensor/, imu/pif_gy86.c imu/pif_mpu60x0.c imu/pif_mpu60x0_i2c.c \
@@ -119,6 +126,20 @@ NOISE_FILTER_SRC := filter/test_pif_noise_filter.c \
 NOISE_FILTER_DEP := $(ROOT)/source/filter/pif_noise_filter_int_impl.h \
                     $(addprefix $(ROOT)/include/filter/, pif_noise_filter.h pif_noise_filter_bit.h pif_noise_filter_int.h \
                         pif_noise_filter_int16.h pif_noise_filter_int32.h)
+
+# pifSoundLevel over blocks of PCM. Nothing is captured here either: the test plays the blocks that
+# a DMA hands over, and checks the RMS of each window, the envelope on it and the threshold.
+SOUND_LEVEL_SRC := sound/test_pif_sound_level.c \
+                   $(addprefix $(ROOT)/source/, sound/pif_sound_level.c sensor/pif_sensor.c) \
+                   $(addprefix $(ROOT)/source/core/, pif.c pif_math.c pif_obj_array.c pif_task.c \
+                       pif_task_manager.c)
+SOUND_LEVEL_DEP := $(ROOT)/include/sound/pif_sound_level.h $(ROOT)/include/sensor/pif_sensor.h
+# pifSoundTone on the sliding DFT of pif_sdft, over the same blocks.
+SOUND_TONE_SRC := sound/test_pif_sound_tone.c \
+                  $(addprefix $(ROOT)/source/, sound/pif_sound_tone.c sensor/pif_sensor.c filter/pif_sdft.c) \
+                  $(addprefix $(ROOT)/source/core/, pif.c pif_math.c pif_obj_array.c pif_task.c \
+                      pif_task_manager.c)
+SOUND_TONE_DEP := $(addprefix $(ROOT)/include/, sound/pif_sound_tone.h filter/pif_sdft.h sensor/pif_sensor.h)
 
 # The slack rule that a trigger waits for exists only with PIF_USE_BLOCK_TIME.
 TASK_SRC := core/test_pif_task_manager.c $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c \
@@ -351,7 +372,9 @@ run-test_pif_task_manager_nort: run-test_pif_modbus_slave_min
 run-test_pif_crc: run-test_pif_task_manager_nort
 run-test_pif_pid_control_cs: run-test_pif_crc
 run-test_pif_motion_profile: run-test_pif_pid_control_cs
-run-test_pif_crc_table: run-test_pif_motion_profile
+run-test_pif_sound_level: run-test_pif_motion_profile
+run-test_pif_sound_tone: run-test_pif_sound_level
+run-test_pif_crc_table: run-test_pif_sound_tone
 run-test_pif_keypad: run-test_pif_crc_table
 run-test_pif_joystick: run-test_pif_keypad
 run-test_pif_joystick_min: run-test_pif_joystick
@@ -471,11 +494,23 @@ $(BUILD)/test_pif_gy86$(EXE): $(GY86_SRC) $(GY86_DEP) | $(BUILD)
 		-DPIF_MS5611_RESET_DELAY_MS=0 $(INC) $(GY86_SRC) -o $@
 
 
+# The waits of the setup are taken out: nothing advances the clock while a host test blocks, so the device is
+# asked once and the setup gives up if it is not ready.
+$(BUILD)/test_pif_vl53l1x$(EXE): $(VL53L1X_SRC) $(VL53L1X_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_VL53L1X_BOOT_TIMEOUT_MS=0 -DPIF_VL53L1X_CALIBRATION_TIMEOUT_MS=0 \
+		$(INC) $(VL53L1X_SRC) -o $@
+
 $(BUILD)/test_pif_rc522$(EXE): $(RC522_SRC) $(RC522_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(RC522_SRC) -o $@
 
 $(BUILD)/test_pif_noise_filter$(EXE): $(NOISE_FILTER_SRC) $(NOISE_FILTER_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(NOISE_FILTER_SRC) -o $@
+
+$(BUILD)/test_pif_sound_level$(EXE): $(SOUND_LEVEL_SRC) $(SOUND_LEVEL_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(SOUND_LEVEL_SRC) -o $@
+
+$(BUILD)/test_pif_sound_tone$(EXE): $(SOUND_TONE_SRC) $(SOUND_TONE_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(SOUND_TONE_SRC) -o $@
 
 $(BUILD)/test_pif_task_manager$(EXE): $(TASK_SRC) $(TASK_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_BLOCK_TIME -DPIF_USE_TASK_REALTIME $(INC) $(TASK_SRC) -o $@
