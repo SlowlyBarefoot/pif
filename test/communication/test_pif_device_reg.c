@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// PifDeviceReg over pif_i2c and pif_spi: the same register functions on both buses, and the background transfers.
+// PifDeviceReg over pif_i2c and pif_spi: the same register functions on both buses, and the background
+// transfers. The SPI side listens on the wire: a chip select opens a frame, the transfer that comes first
+// carries the internal address and the one after it the data, and a frame of a single transfer is a raw one.
 #include "communication/pif_i2c.h"
 #include "communication/pif_spi.h"
 
@@ -32,7 +34,7 @@ static BOOL s_failed;
 static PifI2cPort s_i2c_port;
 static PifSpiPort s_spi_port;
 static PifI2cDevice *s_p_i2c;
-static PifSpiDevice *s_p_spi;
+static PifSpiDevice *s_p_spi, *s_p_other;
 
 // One register file behind each bus.
 static uint8_t s_regs[REG_COUNT];
@@ -47,6 +49,9 @@ static int s_recover_count;
 
 static BOOL s_spi_busy;					// What act_is_busy answers.
 static int s_start_transfer_count, s_transfer_count;
+static int s_spi_calls;					// Transfers inside the frame a chip select opened
+static uint32_t s_spi_iaddr;			// The internal address the frame carries
+static uint8_t s_spi_isize;
 
 static const char *s_bus_name;
 
@@ -105,35 +110,66 @@ static void _i2cRecover(PifI2cDevice *p_owner)
     s_recover_count++;
 }
 
-static BOOL _spiRead(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
+static void _actSpiSelect(PifSpiDevice *p_owner, BOOL select)
 {
-    return _regRead(iaddr, isize, p_data, size);
+    (void)p_owner;
+    if (select) s_spi_calls = 0;
 }
 
-static BOOL _spiWrite(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
+// The address of the frame, from the bytes that came first in it.
+static void _spiHeader(const uint8_t *p_write, size_t size)
 {
-    return _regWrite(iaddr, isize, p_data, size);
+    size_t i;
+
+    s_spi_iaddr = 0;
+    s_spi_isize = (uint8_t)size;
+    for (i = 0; i < size; i++) s_spi_iaddr = (s_spi_iaddr << 8) | (p_write ? p_write[i] : 0);
 }
 
-static void _spiTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_read, size_t size)
+/**
+ * One transfer of the frame. The first carries the internal address, or is a raw transfer of the device
+ * when nothing follows it; the one after it carries the data of a register access.
+ */
+static BOOL _spiFrame(const uint8_t *p_write, uint8_t *p_read, size_t size, BOOL background)
 {
-    s_transfer_count++;
-    if (p_read) memset(p_read, 0xA5, size);
-}
-
-static BOOL _spiStartTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_read, size_t size)
-{
-    s_start_transfer_count++;
-    if (s_fail) {
-        s_fail = FALSE;
-        return FALSE;
+    if (!s_spi_calls++) {
+        if (background) {
+            s_start_transfer_count++;
+            if (s_fail) {
+                s_fail = FALSE;
+                return FALSE;
+            }
+            if (p_read) memset(p_read, 0x5A, size);
+        }
+        else {
+            // Counted as a raw transfer until a second one shows the frame was a register access.
+            s_transfer_count++;
+            if (p_read) memset(p_read, 0xA5, size);
+        }
+        _spiHeader(p_write, size);
+        return TRUE;
     }
-    if (p_read) memset(p_read, 0x5A, size);
-    return TRUE;
+
+    s_transfer_count--;
+    if (p_read) return _regRead(s_spi_iaddr, s_spi_isize, p_read, size);
+    return _regWrite(s_spi_iaddr, s_spi_isize, (uint8_t *)p_write, size);
 }
 
-static BOOL _spiIsBusy(PifSpiDevice *p_owner)
+static BOOL _actSpiTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
+    (void)p_owner;
+    return _spiFrame(p_write, p_read, size, FALSE);
+}
+
+static BOOL _actSpiStartTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+    (void)p_owner;
+    return _spiFrame(p_write, p_read, size, TRUE);
+}
+
+static BOOL _actSpiIsBusy(PifSpiPort *p_owner)
+{
+    (void)p_owner;
     return s_spi_busy;
 }
 
@@ -143,16 +179,18 @@ static BOOL _setUp(void)
 
     pifI2cPort_Clear(&s_i2c_port);
     pifSpiPort_Clear(&s_spi_port);
-    if (!pifI2cPort_Init(&s_i2c_port, PIF_ID_AUTO, 2) || !pifSpiPort_Init(&s_spi_port, PIF_ID_AUTO, 2)) return FALSE;
+    if (!pifI2cPort_Init(&s_i2c_port, PIF_ID_AUTO, 2)) return FALSE;
+    if (!pifSpiPort_Init(&s_spi_port, PIF_ID_AUTO, 2)) return FALSE;
     s_i2c_port.act_read = _i2cRead;
     s_i2c_port.act_write = _i2cWrite;
     s_i2c_port.act_recover = _i2cRecover;
-    s_spi_port.act_read = _spiRead;
-    s_spi_port.act_write = _spiWrite;
-    s_spi_port.act_transfer = _spiTransfer;
+    s_spi_port.act_select = _actSpiSelect;
+    s_spi_port.act_transfer = _actSpiTransfer;
     s_p_i2c = pifI2cPort_AddDevice(&s_i2c_port, PIF_ID_AUTO, 0x50, NULL);
-    s_p_spi = pifSpiPort_AddDevice(&s_spi_port, PIF_ID_AUTO, NULL);
-    if (!s_p_i2c || !s_p_spi) return FALSE;
+    s_p_spi = pifSpiPort_AddDevice(&s_spi_port, PIF_ID_AUTO, 0, SDT_REG, NULL);
+    s_p_other = pifSpiPort_AddDevice(&s_spi_port, PIF_ID_AUTO, 0, SDT_REG, NULL);
+    if (!s_p_spi || !s_p_other) return FALSE;
+    if (!s_p_i2c) return FALSE;
 
     for (i = 0; i < REG_COUNT; i++) s_regs[i] = (uint8_t)(i * 3 + 1);
     s_read_count = s_write_count = 0;
@@ -162,6 +200,7 @@ static BOOL _setUp(void)
     s_recover_count = 0;
     s_spi_busy = FALSE;
     s_start_transfer_count = s_transfer_count = 0;
+    s_spi_calls = 0;
     return TRUE;
 }
 
@@ -227,7 +266,7 @@ static void _testOnBothBuses(void)
 
     CHECK(_setUp());
     s_bus_name = "spi";
-    _registerFunctions(&s_p_spi->parent);
+    _registerFunctions(&pifSpiDevice_Reg(s_p_spi)->reg);
     CHECK(!s_failed && s_spi_port.error_count == 1);
 }
 
@@ -247,8 +286,8 @@ static void _testNullDevice(void)
 static void _testDefaults(void)
 {
     CHECK(_setUp());
-    CHECK(s_p_i2c->parent.timeout == 10 && s_p_spi->parent.timeout == 10);
-    CHECK(s_p_i2c->parent._state == DRS_IDLE && s_p_spi->parent._state == DRS_IDLE);
+    CHECK(s_p_i2c->parent.timeout == 10 && pifSpiDevice_Reg(s_p_spi)->reg.timeout == 10);
+    CHECK(s_p_i2c->parent._state == DRS_IDLE && pifSpiDevice_Reg(s_p_spi)->reg._state == DRS_IDLE);
     CHECK(s_p_i2c->addr == 0x50 && s_p_i2c->_p_port == &s_i2c_port && s_p_spi->_p_port == &s_spi_port);
 }
 
@@ -349,15 +388,15 @@ static void _testSpiBackgroundWrite(void)
     uint8_t data[2] = { 0x56, 0x78 };
 
     CHECK(_setUp());
-    p_device = &s_p_spi->parent;
+    p_device = &pifSpiDevice_Reg(s_p_spi)->reg;
 
     // Without act_start_write the write is made at once, and still reported once.
     CHECK(pifDeviceReg_StartWriteRegBytes(p_device, 0x30, data, 2) && !memcmp(s_regs + 0x30, data, 2));
     CHECK(pifDeviceReg_IsBusy(p_device));
     CHECK(pifDeviceReg_CheckTransfer(p_device) == DRS_COMPLETE && !pifDeviceReg_IsBusy(p_device));
 
-    s_spi_port.act_start_write = _spiWrite;
-    s_spi_port.act_is_busy = _spiIsBusy;
+    s_spi_port.act_start_transfer = _actSpiStartTransfer;
+    s_spi_port.act_is_busy = _actSpiIsBusy;
     s_spi_busy = TRUE;
     CHECK(pifDeviceReg_StartWrite(p_device, 0x40, 1, data, 2));
     CHECK(pifDeviceReg_CheckTransfer(p_device) == DRS_RUN);
@@ -375,7 +414,7 @@ static void _testSpiBackgroundWithoutStartRead(void)
     uint8_t data[3];
 
     CHECK(_setUp());
-    p_device = &s_p_spi->parent;
+    p_device = &pifSpiDevice_Reg(s_p_spi)->reg;
 
     // The read is made at once, and still reported once and held until then.
     CHECK(pifDeviceReg_StartRead(p_device, 0x30, 1, data, 3));
@@ -393,24 +432,25 @@ static void _testSpiBackgroundSignal(void)
 {
     PifDeviceReg *p_device;
     PifSpiDevice *p_other;
-    uint8_t data[3], byte;
+    uint16_t errors;
+    uint8_t data[3], byte = 0;
 
+    // _setUp() builds the port again, so the devices are only taken from it after that.
     CHECK(_setUp());
-    p_device = &s_p_spi->parent;
-    p_other = pifSpiPort_AddDevice(&s_spi_port, PIF_ID_AUTO, NULL);
-    CHECK(p_other);
-    s_spi_port.act_start_read = _spiRead;
+    p_other = s_p_other;
+    p_device = &pifSpiDevice_Reg(s_p_spi)->reg;
+    s_spi_port.act_start_transfer = _actSpiStartTransfer;
 
     CHECK(pifDeviceReg_StartRead(p_device, 0x30, 1, data, 3));
     CHECK(pifDeviceReg_CheckTransfer(p_device) == DRS_RUN);
-    CHECK(!pifDeviceReg_WriteRegByte(&p_other->parent, 0, 0) && pif_error == E_INVALID_STATE);
+    CHECK(!pifDeviceReg_WriteRegByte(&pifSpiDevice_Reg(p_other)->reg, 0, 0) && pif_error == E_INVALID_STATE);
     CHECK(!pifSpiDevice_Transfer(p_other, &byte, NULL, 1) && pif_error == E_INVALID_STATE);
-    CHECK(!pifSpiPort_RemoveDevice(&s_spi_port, s_p_spi) && pif_error == E_INVALID_STATE);
 
+    // An end the bus cannot see for itself, so this is where it is counted.
+    errors = s_spi_port.error_count;
     pifSpiPort_sigEndTransfer(&s_spi_port, FALSE);
-    CHECK(pifDeviceReg_CheckTransfer(p_device) == DRS_ERROR && s_spi_port.error_count == 1);
+    CHECK(pifDeviceReg_CheckTransfer(p_device) == DRS_ERROR && s_spi_port.error_count == errors + 1);
     CHECK(!pifDeviceReg_IsBusy(p_device));
-    CHECK(pifSpiPort_RemoveDevice(&s_spi_port, s_p_spi));
 }
 
 static void _testSpiBackgroundPolled(void)
@@ -419,9 +459,9 @@ static void _testSpiBackgroundPolled(void)
     uint8_t data[3];
 
     CHECK(_setUp());
-    p_device = &s_p_spi->parent;
-    s_spi_port.act_start_read = _spiRead;
-    s_spi_port.act_is_busy = _spiIsBusy;
+    p_device = &pifSpiDevice_Reg(s_p_spi)->reg;
+    s_spi_port.act_start_transfer = _actSpiStartTransfer;
+    s_spi_port.act_is_busy = _actSpiIsBusy;
 
     s_spi_busy = TRUE;
     CHECK(pifDeviceReg_StartRead(p_device, 0x30, 1, data, 3));
@@ -440,34 +480,33 @@ static void _testSpiBackgroundPolled(void)
 static void _testSpiTransfer(void)
 {
     uint8_t write[4] = { 1, 2, 3, 4 }, read[4];
-    PifSpiDevice *p_temp;
+    PifSpiDevice *p_other;
 
     CHECK(_setUp());
+    p_other = s_p_other;
     CHECK(pifSpiDevice_Transfer(s_p_spi, write, read, 4) && s_transfer_count == 1 && read[0] == 0xA5);
     CHECK(!pifSpiDevice_Transfer(s_p_spi, NULL, NULL, 4) && pif_error == E_INVALID_PARAM);
 
     // Without act_start_transfer a background transfer is made at once.
     CHECK(pifSpiDevice_StartTransfer(s_p_spi, write, read, 4) && s_transfer_count == 2);
-    CHECK(pifDeviceReg_CheckTransfer(&s_p_spi->parent) == DRS_COMPLETE);
+    CHECK(pifDeviceReg_CheckTransfer(&pifSpiDevice_Reg(s_p_spi)->reg) == DRS_COMPLETE);
 
-    s_spi_port.act_start_transfer = _spiStartTransfer;
+    s_spi_port.act_start_transfer = _actSpiStartTransfer;
     CHECK(pifSpiDevice_StartTransfer(s_p_spi, write, read, 4) && s_start_transfer_count == 1 && read[0] == 0x5A);
-    CHECK(pifDeviceReg_CheckTransfer(&s_p_spi->parent) == DRS_RUN);
+    CHECK(pifDeviceReg_CheckTransfer(&pifSpiDevice_Reg(s_p_spi)->reg) == DRS_RUN);
 
-    // The temporary device cannot be handed out while the port is held for it.
-    p_temp = pifSpiPort_TemporaryDevice(&s_spi_port, NULL);
-    CHECK(p_temp && !pifSpiDevice_StartTransfer(p_temp, write, NULL, 4) && pif_error == E_INVALID_STATE);
+    // No other device gets on while the bus is held for this one.
+    CHECK(!pifSpiDevice_StartTransfer(p_other, write, NULL, 4) && pif_error == E_INVALID_STATE);
     pifSpiPort_sigEndTransfer(&s_spi_port, TRUE);
-    CHECK(pifDeviceReg_CheckTransfer(&s_p_spi->parent) == DRS_COMPLETE);
+    CHECK(pifDeviceReg_CheckTransfer(&pifSpiDevice_Reg(s_p_spi)->reg) == DRS_COMPLETE);
 
-    CHECK(pifSpiDevice_StartTransfer(p_temp, write, NULL, 4));
-    CHECK(!pifSpiPort_TemporaryDevice(&s_spi_port, NULL) && pif_error == E_INVALID_STATE);
+    CHECK(pifSpiDevice_StartTransfer(p_other, write, NULL, 4));
     pifSpiPort_sigEndTransfer(&s_spi_port, TRUE);
-    CHECK(pifDeviceReg_CheckTransfer(&p_temp->parent) == DRS_COMPLETE);
+    CHECK(pifDeviceReg_CheckTransfer(&pifSpiDevice_Reg(p_other)->reg) == DRS_COMPLETE);
 
     s_fail = TRUE;
     CHECK(!pifSpiDevice_StartTransfer(s_p_spi, write, NULL, 4) && pif_error == E_TRANSFER_FAILED);
-    CHECK(!pifDeviceReg_IsBusy(&s_p_spi->parent));
+    CHECK(!pifDeviceReg_IsBusy(&pifSpiDevice_Reg(s_p_spi)->reg));
 }
 
 static void _testI2cTemporaryDevice(void)

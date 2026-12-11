@@ -3,12 +3,11 @@
 
 
 #define SDFT_DAMPING		0.9999f
-#define BIN_BATCHES			3
 
 typedef enum EnStep
 {
 	STEP_IDLE			= 0,
-	STEP_BINS			= 1,	// One of BIN_BATCHES parts of the DFT update
+	STEP_BINS			= 1,	// One part of the DFT update
 	STEP_PEAKS			= 2,
 	STEP_NOTCHES		= 3
 } Step;
@@ -21,10 +20,8 @@ typedef enum EnStep
  */
 static void _updateBins(PifDynNotch* p_owner)
 {
-	uint16_t per_batch = (p_owner->__sdft._bin_count + BIN_BATCHES - 1) / BIN_BATCHES;
-
-	pifSdft_UpdateBins(&p_owner->__sdft, p_owner->__batch * per_batch, per_batch);
-	if (++p_owner->__batch >= BIN_BATCHES) {
+	pifSdft_UpdateBins(&p_owner->__sdft, p_owner->__batch * p_owner->__per_batch, p_owner->__per_batch);
+	if (++p_owner->__batch >= p_owner->__batches) {
 		// Peaks mean nothing until the window has filled once.
 		p_owner->__step = p_owner->__sdft._sample_count >= PIF_DYN_NOTCH_SDFT_SIZE ? STEP_PEAKS : STEP_IDLE;
 	}
@@ -175,7 +172,7 @@ static void _runStep(PifDynNotch* p_owner)
 BOOL pifDynNotch_Init(PifDynNotch* p_owner, float sample_rate_hz, const PifDynNotchConfig* p_config)
 {
 	float spacing;
-	uint32_t decimation, start_bin, end_bin;
+	uint32_t decimation, start_bin, end_bin, bin_count, batches;
 	uint8_t i;
 
 	if (!p_owner || !p_config || sample_rate_hz <= 0.0f || p_config->min_hz <= 0.0f ||
@@ -211,6 +208,18 @@ BOOL pifDynNotch_Init(PifDynNotch* p_owner, float sample_rate_hz, const PifDynNo
 	}
 	if (!pifSdft_Init(&p_owner->__sdft, PIF_DYN_NOTCH_SDFT_SIZE, p_owner->__samples, start_bin,
 			end_bin - start_bin + 1, p_owner->__bins, SDFT_DAMPING)) return FALSE;
+
+	// The DFT update is spread over the calls between two analysis samples, leaving one for the
+	// peak search and one for the notch update. Fewer parts would make those calls longer than
+	// they need to be, more would not fit.
+	bin_count = p_owner->__sdft._bin_count;
+	batches = decimation > 3 ? decimation - 2 : 1;
+	if (batches > bin_count) batches = bin_count;
+	if (batches > PIF_DYN_NOTCH_MAX_BATCHES) batches = PIF_DYN_NOTCH_MAX_BATCHES;
+	p_owner->__per_batch = (uint16_t)((bin_count + batches - 1) / batches);
+	// Parts of that many bins can cover the spectrum in fewer than batches; an empty one would
+	// waste a call.
+	p_owner->__batches = (uint8_t)((bin_count + p_owner->__per_batch - 1) / p_owner->__per_batch);
 
 	spacing = (p_config->max_hz - p_config->min_hz) / p_config->notch_count;
 	for (i = 0; i < p_config->notch_count; i++) {

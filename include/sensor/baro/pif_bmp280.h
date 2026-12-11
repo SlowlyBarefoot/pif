@@ -10,8 +10,7 @@
 #define PIF_BMP280_H
 
 
-#include "communication/pif_i2c.h"
-#include "communication/pif_spi.h"
+#include "communication/pif_device_reg.h"
 #include "core/pif_task_manager.h"
 #include "sensor/pif_sensor_event.h"
 

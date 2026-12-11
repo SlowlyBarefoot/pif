@@ -7,6 +7,7 @@
 #define PIF_MPU60X0_I2C_H
 
 
+#include "communication/pif_i2c.h"
 #include "sensor/imu/pif_mpu60x0.h"
 
 

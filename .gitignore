@@ -59,6 +59,7 @@ dkms.conf
 
 # Unit test output
 test/build/
+test/benchmark/build/
 
 # Doxygen output
 docs/build/

@@ -72,6 +72,28 @@ static void testInit(void)
     CHECK(!pifNorFlash_Init(&s_flash, PIF_ID_AUTO, &s_emu_port, NULL, 0) && pif_error == E_CANNOT_FOUND);
 }
 
+static void testClear(void)
+{
+    PifSpiDevice *p_device;
+
+    CHECK(_setUp());
+    p_device = &s_flash._p_device->parent;
+    CHECK(p_device != NULL && p_device->_p_port == &s_emu_port);
+
+    // A transfer of the flash holding the port: the device cannot be taken off under it, and nothing of the
+    // instance is undone, so the call can be made again.
+    CHECK(pifSpiDevice_Take(p_device));
+    CHECK(!pifNorFlash_Clear(&s_flash) && pif_error == E_INVALID_STATE);
+    CHECK(s_flash._p_device == pifSpiDevice_Reg(p_device));
+
+    pifSpiDevice_Give(p_device);
+    CHECK(pifNorFlash_Clear(&s_flash));
+    CHECK(s_flash._p_device == NULL);
+    // The slot is free again, and asking a second time changes nothing.
+    CHECK(pifSpiPort_AddDevice(&s_emu_port, PIF_ID_AUTO, 0, SDT_REG, NULL));
+    CHECK(pifNorFlash_Clear(&s_flash));
+}
+
 static void testProgramRead(void)
 {
     uint8_t data[600], read[600];
@@ -91,7 +113,7 @@ static void testProgramRead(void)
 
     // A port that takes less than a page gets programs of its size, each with its own write enable.
     s_emu_program_count = 0;
-    s_flash._p_device->max_transfer_size = 64;
+    s_flash._p_device->reg.max_transfer_size = 64;
     CHECK(pifNorFlash_Program(&s_flash, 0x1000, data, 256));
     CHECK(s_emu_program_count == 4 && !s_emu_crossed_page && !s_emu_ignored);
     CHECK(memcmp(s_emu_media + 0x1000, data, 256) == 0);
@@ -235,6 +257,7 @@ static const struct {
     const char *p_name;
 } s_tests[] = {
     { testInit, "init" },
+    { testClear, "clear gives the device back" },
     { testProgramRead, "program and read" },
     { testEraseSector, "erase sector" },
     { testEraseLeftAlone, "erase left alone" },
@@ -266,7 +289,7 @@ int main(void)
         if (s_failed) failed++;
     }
     pifNorFlash_Clear(&s_flash);
-    pifSpiPort_Clear(&s_emu_port);
+    _emuClear();
     printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

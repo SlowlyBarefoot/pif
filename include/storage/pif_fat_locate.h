@@ -8,8 +8,10 @@
  * dragging a file, and no file system in the firmware, which on a small MCU costs more flash, RAM and risk
  * than the data handling itself. This gives both, and writes nothing of the file system ever.
  *
- * A PC prepares the card once: format it, and put a file of the final size on it, filled with zeros. The
- * firmware looks that file up at start-up and from then on reads and writes its sectors straight through
+ * A PC prepares the card once: format it, and put a file of the final size on it. What is in the file does
+ * not matter, as the firmware writes over it. pif-studio does both from its Tools menu ("SD card..."), and
+ * says which sectors the file came to lie on, which is what this finds.
+ * The firmware looks that file up at start-up and from then on reads and writes its sectors straight through
  * pifSd. The directory entry and the FAT are never touched, so no power cut can damage the card, and the file
  * keeps its size and its place for good. What the firmware writes inside it shows up as the contents of that
  * file.

@@ -8,6 +8,26 @@
  * transfer can run in the background and end with pifI2cPort_sigEndTransfer() or act_check. A read or a write
  * started with pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() then returns at once, and the port stays held
  * until pifDeviceReg_CheckTransfer() reports it over.
+ *
+ * ---- a register device and a raw one are the same device here ----
+ *
+ * Most I2C slaves are register files: a byte or two of internal address, then the data. That is what iaddr
+ * and isize carry, and it is why the devices on this port are PifDeviceReg devices. But isize = 0 says there
+ * is no internal address at all, and then a transfer is the bare thing the bus does: the slave address, then
+ * size bytes. Nothing of the register model is left in it.
+ *
+ * So one port serves both kinds, and the drivers in the tree show it. pif_ubx_ddc_stream reads a GPS
+ * receiver's byte stream with pifDeviceReg_StartRead(p_device, 0, 0, ...) -- no register anywhere, a stream
+ * over I2C. pif_pmlcd_i2c and pif_ms5611 send bare command bytes the same way. Beside them pif_mpu6500_i2c
+ * and the other sensor drivers read and write registers through the same port, on the same bus.
+ *
+ * This is why there is no raw-bus I2C module next to this one, where SPI has pif_spi's SDT_REG device for register
+ * devices and pif_sd_spi for a device that is not one. An I2C transfer carries its own framing: the slave
+ * address and the start and stop around it belong to the bus, so a driver that wants raw bytes asks for a
+ * transfer with no internal address and gets exactly that. An SPI transfer has no framing of its own -- the
+ * chip select is the frame -- and a device such as an SD card has to hold that frame across several
+ * transfers, and to clock bytes with no device selected at all. That is a different shape of port, not a
+ * register layer with its address turned off, and it is why it lives in a module of its own.
  */
 #ifndef PIF_I2C_H
 #define PIF_I2C_H

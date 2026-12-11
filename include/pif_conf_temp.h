@@ -144,6 +144,7 @@
 // Samples in the analysis window. The frequency resolution is the analysis rate divided by this.
 //#define PIF_DYN_NOTCH_SDFT_SIZE			72
 //#define PIF_DYN_NOTCH_MAX_NOTCHES			7
+//#define PIF_DYN_NOTCH_MAX_BATCHES			8
 
 
 // -------- pifQuadEncoder -----------------------
@@ -466,6 +467,10 @@
 
 // Puts TM_REALTIME in the scheduler, with the time kept free before its release and max_skip. Without it the
 // tasks, timer callbacks and idle callback run as soon as they are due, and the two options below have no use.
+// The priority it gives holds only while every other task is shorter than the realtime period. A run at
+// least that long fits in no slack and is started whatever the time left, so the release waits for all of
+// it. pifTaskManager_Print() counts those starts as lapses, and a count other than zero says the priority
+// is not holding: split the task with the longest block time instead of lowering the margin below.
 //#define PIF_USE_TASK_REALTIME
 
 // Margin in microseconds that a run has to leave free before the realtime release, on top of its

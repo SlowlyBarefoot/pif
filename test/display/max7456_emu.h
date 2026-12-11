@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// A MAX7456 in memory behind a PifSpiPort: the registers the driver writes, the display memory with its
+// A MAX7456 in memory on a PifSpiPort: the registers the driver writes, the display memory with its
 // auto-increment run and the escape that ends it, the shadow RAM and the character NVM behind it, and the bits the
 // chip clears itself when a software reset, a display memory clear or an NVM write is through.
 #ifndef MAX7456_EMU_H
@@ -18,6 +18,14 @@
 
 
 static PifSpiPort s_emu_port;
+
+// The frame on the wire: a chip select opens one, and its bytes are pairs of a register address and
+// its value -- which is a register access when the driver sends the two halves apart, and a batched
+// transfer of several pairs when it sends them in one go.
+static BOOL s_emu_open;
+static int s_emu_calls;						// Transfers the driver made inside this frame
+static uint8_t s_emu_addr;					// The address byte the frame is on
+static BOOL s_emu_want_addr;				// The next byte of the frame is an address
 
 static uint8_t s_emu_vm0, s_emu_vm1, s_emu_dmm, s_emu_osdm;
 static uint8_t s_emu_rb[MAX7456_REG_W_RB15 - MAX7456_REG_W_RB0 + 1];
@@ -60,6 +68,9 @@ static void _emuReset(void)
     s_emu_absent = FALSE;
     s_emu_fail_in = -1;
     s_emu_transfers = s_emu_writes = 0;
+    s_emu_open = FALSE;
+    s_emu_calls = 0;
+    s_emu_want_addr = TRUE;
 }
 
 // One register written, whether it came on its own or as a pair of an SPI transfer.
@@ -197,48 +208,72 @@ static BOOL _emuAccess(void)
     return TRUE;
 }
 
-static BOOL _emuRead(PifSpiDevice* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static void _emuSelect(PifSpiDevice *p_owner, BOOL select)
 {
     (void)p_owner;
 
-    if (!_emuAccess()) return FALSE;
-    if (isize != 1 || size != 1) return FALSE;
-    p_data[0] = s_emu_absent ? 0xFF : _emuRegRead((uint8_t)iaddr);
-    return TRUE;
+    if (select) {
+        s_emu_open = TRUE;
+        s_emu_calls = 0;
+        s_emu_want_addr = TRUE;
+    }
+    else if (s_emu_open) {
+        s_emu_open = FALSE;
+        // A frame the driver filled in one call is one of its batched transfers; a register access sends
+        // the address and the data apart, so it takes two.
+        if (s_emu_calls == 1) s_emu_transfers++;
+    }
 }
 
-static BOOL _emuWrite(PifSpiDevice* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+// What the chip sees of the bytes: pairs of a register address and its value, or an address and the answers
+// to it when the driver is reading.
+static BOOL _emuTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
-    (void)p_owner;
-
-    if (!_emuAccess()) return FALSE;
-    if (isize != 1 || size != 1) return FALSE;
-    if (!s_emu_absent) _emuRegWrite((uint8_t)iaddr, p_data[0]);
-    return TRUE;
-}
-
-// What the chip sees of a transfer under one chip select: pairs of a register address and its value.
-static void _emuTransfer(PifSpiDevice* p_owner, uint8_t* p_write, uint8_t* p_read, size_t size)
-{
+    uint8_t out;
     size_t i;
 
     (void)p_owner;
-    (void)p_read;
 
-    s_emu_transfers++;
-    if (!p_write || s_emu_absent) return;
-    for (i = 0; i + 1 < size; i += 2) _emuRegWrite(p_write[i], p_write[i + 1]);
+    // Bytes clocked with nothing selected reach no chip.
+    if (!s_emu_open) return TRUE;
+
+    // The data half of a register access is where a bus that fails shows it. A batched transfer is one
+    // call and never gets here, which is how it was before the bus had a say.
+    if (s_emu_calls == 1 && !_emuAccess()) {
+        s_emu_calls++;
+        return FALSE;
+    }
+    s_emu_calls++;
+
+    for (i = 0; i < size; i++) {
+        out = p_write ? p_write[i] : 0xFF;
+        if (s_emu_want_addr) {
+            s_emu_addr = out;
+            s_emu_want_addr = FALSE;
+            if (p_read) p_read[i] = 0xFF;
+        }
+        else {
+            if (p_read) p_read[i] = s_emu_absent ? 0xFF : _emuRegRead(s_emu_addr);
+            else if (!s_emu_absent) _emuRegWrite(s_emu_addr, out);
+            s_emu_want_addr = TRUE;
+        }
+    }
+    return TRUE;
 }
 
 static BOOL _emuInit(void)
 {
     pifSpiPort_Clear(&s_emu_port);
     if (!pifSpiPort_Init(&s_emu_port, PIF_ID_AUTO, 2)) return FALSE;
+    s_emu_port.act_select = _emuSelect;
     s_emu_port.act_transfer = _emuTransfer;
-    s_emu_port.act_read = _emuRead;
-    s_emu_port.act_write = _emuWrite;
     _emuReset();
     return TRUE;
+}
+
+static void _emuClear(void)
+{
+    pifSpiPort_Clear(&s_emu_port);
 }
 
 #endif  // MAX7456_EMU_H

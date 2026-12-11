@@ -450,7 +450,7 @@ int main(void)
         printf("  %s %s\n", s_failed ? "FAIL" : "ok  ", s_tests[t].p_name);
         if (s_failed) failed++;
     }
-    pifSpiPort_Clear(&s_emu_port);
+    _emuClear();
     printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

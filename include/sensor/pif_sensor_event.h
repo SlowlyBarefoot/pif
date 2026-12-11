@@ -7,6 +7,9 @@
 #define PIF_SENSOR_EVENT_H
 
 
+#include "core/pif.h"
+
+
 /**
  * @brief Baro Sensor
  * @param pressure unit : hPa

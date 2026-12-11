@@ -22,7 +22,6 @@
 
 #include "communication/pif_transport.h"
 #include "core/pif_ring_buffer.h"
-#include "core/pif_timer.h"
 #include "gps/pif_gps.h"
 
 

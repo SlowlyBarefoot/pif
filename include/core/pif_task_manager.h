@@ -7,6 +7,21 @@
  * the main loop. With PIF_USE_TASK_REALTIME a TM_REALTIME task takes priority, and the other tasks run only when
  * their measured run fits before its next release. Without it the realtime release, the time kept free before it
  * and max_skip are not built, and the tasks, the timer callbacks and the idle callback run as soon as they are due.
+ *
+ * What that priority is worth depends on the rest of the task set. A run cannot be interrupted once it has
+ * started, so the only way to keep the time before a release free is to refuse to start one; and a run whose
+ * measured length is at least the realtime period fits in no slack there is, so it is started whatever the time
+ * left and the release waits for the whole of it. The priority therefore holds only while every other task,
+ * timer callback and idle callback is shorter than the realtime period. One that is not sets the worst case for
+ * the realtime task on its own, and no margin, max_skip or period makes any difference to it. The block time is
+ * the longest of the last 100 to 200 runs, so a single long run keeps its owner over the period for that many
+ * runs after it.
+ * Every start let through this way is counted: pifTaskManager_GetRealtimeStatistics() returns the count as
+ * lapse_count and pifTaskManager_Print() reports it. A count other than zero says the priority is not holding.
+ * What restores it is splitting the task with the longest block time into steps shorter than the realtime
+ * period, the way pifSequence and the sensor drivers do; lowering the margin does not.
+ * Where the platform can release the work from an interrupt instead, that is the better answer and this one is
+ * the fallback for a platform that cannot.
  */
 #ifndef PIF_TASK_MANAGER_H
 #define PIF_TASK_MANAGER_H

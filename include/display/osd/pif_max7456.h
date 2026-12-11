@@ -500,7 +500,9 @@ typedef struct StPifMax7456
 
 	// Read-only Member Variable
 	PifId _id;						///< Instance ID
-	PifDeviceReg *_p_device;		///< SPI device of the chip
+	/// The chip on its bus, which pifSpiPort_AddDevice() handed out: &_p_device->reg for the registers,
+	/// &_p_device->parent for the transfers that are one chip select of their own.
+	PifSpiRegDevice *_p_device;
 
 	// Private Member Variable
 	uint8_t __vm0;					///< What the driver put in VM0: the standard, the sync and the picture on or off
@@ -515,10 +517,13 @@ extern "C" {
 
 /**
  * @brief Initializes a MAX7456 instance and adds it to an SPI port as a device.
+ * @details The chip select is the driver's from here until Clear(): the device is added to the port here,
+ *          at the clock the chip wants, and given back there. The board hands over the port and the context
+ *          its actions tell the chip by, and nothing else.
  * @param p_owner Pointer to the instance storage to initialize.
  * @param id Requested object ID. If `PIF_ID_AUTO`, an ID is assigned automatically.
- * @param p_port Pointer to the SPI port the chip is on.
- * @param p_context Context passed through to the SPI layer.
+ * @param p_port Port the chip is on. It must have room for one more device.
+ * @param p_context What the port's actions tell the chip by: its chip select pin, mostly.
  * @return `TRUE` on success, or `FALSE` with pif_error set for a bad parameter or a port that could not take
  *         another device.
  */

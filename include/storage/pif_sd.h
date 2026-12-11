@@ -12,9 +12,16 @@
  * move whole sectors. PIF_SD_SECTOR_SIZE is 512 whatever the card says, which is what every SD card gives and
  * what pifSd_Start() asks a standard capacity one for.
  *
- * Every function waits for the card with the CPU held: a write can keep it busy for 100ms or more now and then.
- * Call them from a task that may be held that long, never from a control loop. The timeouts count
- * pif_cumulative_timer1ms, so pif_sigTimer1ms() must run.
+ * pifSd_Read() and pifSd_Write() wait for the card with the CPU held: a write can keep it busy for 100ms or
+ * more now and then. Call them from a task that may be held that long, never from a control loop.
+ *
+ * A task that cannot be held that long does not have to be. pifSd_IsBusy() says whether the card is still
+ * storing what it was given last and comes straight back, so a round can be given up instead of spent
+ * waiting. pifSd_StartWrite() goes a step further: it sends one sector and comes back while the card is
+ * storing it, leaving the bus free meanwhile. A bus module does not have to offer either: where it does
+ * not, they answer E_CANNOT_USE.
+ *
+ * The timeouts count pif_cumulative_timer1ms, so pif_sigTimer1ms() must run.
  */
 #ifndef PIF_SD_H
 #define PIF_SD_H
@@ -72,13 +79,19 @@ typedef struct StPifSd PifSd;
 
 /**
  * @class StPifSdOps
- * @brief Functions the bus module gives to implement a PifSd. All of them are required.
+ * @brief Functions the bus module gives to implement a PifSd.
+ *
+ * start, read and write are required. start_write and is_busy are the two that do not wait for the card,
+ * and a bus module may leave them out; start_write needs is_busy, since nothing else says when the sector
+ * has been stored. What is left NULL answers E_CANNOT_USE.
  */
 typedef struct StPifSdOps
 {
 	BOOL (*start)(PifSd *p_owner);	///< Wakes the card and fills in _type, _sectors and the rest, which pifSd_Start() has cleared.
 	BOOL (*read)(PifSd *p_owner, uint32_t sector, uint8_t *p_data, uint32_t count);	///< Reads count sectors. pifSd_Read() has checked the request.
 	BOOL (*write)(PifSd *p_owner, uint32_t sector, const uint8_t *p_data, uint32_t count);	///< Writes count sectors and waits until the card has stored them.
+	BOOL (*start_write)(PifSd *p_owner, uint32_t sector, const uint8_t *p_data);	///< Sends one sector and comes back without waiting for the card to store it. pifSd_StartWrite() has checked the request.
+	BOOL (*is_busy)(PifSd *p_owner, BOOL *p_busy);	///< Says whether the card is still storing, without waiting. On its own: a bus module may have this and not start_write.
 } PifSdOps;
 
 /**
@@ -154,6 +167,43 @@ BOOL pifSd_Read(PifSd *p_owner, uint32_t sector, uint8_t *p_data, uint32_t count
  *         the card rejected a sector.
  */
 BOOL pifSd_Write(PifSd *p_owner, uint32_t sector, const uint8_t *p_data, uint32_t count);
+
+/**
+ * @brief Asks whether the card is still storing what it was given last, and comes straight back.
+ *
+ * A write leaves a card busy for a few milliseconds, and now and then for a hundred or more while it tidies
+ * itself up, which it may also go off and do between two writes. A caller that would rather do something
+ * else than sit through that asks first, gives the round up while the answer is TRUE, and does the work on
+ * a later one. It costs one byte in SPI mode and one command in SD mode, and neither waits for the card.
+ *
+ * It is the state of the card itself, and it is what follows a sector sent by pifSd_StartWrite(). A bus
+ * module may offer it without pifSd_StartWrite(), and pif_sd_sdio does.
+ * @param p_owner Pointer to the instance.
+ * @param p_busy Where the answer goes: TRUE while the card is still storing.
+ * @return `TRUE` when the card answered, otherwise `FALSE` with pif_error set: E_CANNOT_USE when the bus
+ *         module cannot ask without waiting, E_INVALID_STATE without a started card, E_TIMEOUT when the card
+ *         said nothing and E_ACCESS_FAILED when what it said carried an error of its own.
+ */
+BOOL pifSd_IsBusy(PifSd *p_owner, BOOL *p_busy);
+
+/**
+ * @brief Sends one sector and comes back while the card is still storing it, with the bus free meanwhile.
+ *
+ * This is pifSd_Write() of a single sector with the wait at the end left out. The card goes on storing it
+ * after the call comes back, and pifSd_IsBusy() is what says when it is done; a call that holds the CPU
+ * waits for it as it always does, so nothing has to be seen over before the card is used again.
+ *
+ * The card is not stood over at the start either: called while the card is still storing an earlier sector,
+ * it comes straight back with E_INVALID_STATE rather than wait, so ask pifSd_IsBusy() first. One sector at
+ * a time, not a run of them: a run is what pifSd_Write() holds the CPU for, and it is faster at it.
+ * @param p_owner Pointer to the instance.
+ * @param sector Sector.
+ * @param p_data 512 bytes. The card has them by the time this comes back, so they need not stay.
+ * @return `TRUE` when the card took the sector, otherwise `FALSE` with _fail_step and pif_error set:
+ *         E_CANNOT_USE when the bus module has no such path, E_INVALID_STATE when the card is still storing
+ *         an earlier sector, and what pifSd_Write() sets otherwise.
+ */
+BOOL pifSd_StartWrite(PifSd *p_owner, uint32_t sector, const uint8_t *p_data);
 
 /**
  * @brief The command argument a sector is addressed by: the byte address on a standard capacity card, the

@@ -2,6 +2,11 @@
 #include "input/pif_tsc2046.h"
 
 
+/// Fastest the converter takes. Its 12-bit conversion needs the clock this slow; the datasheet allows
+/// 2.5MHz and nothing of the touch screen asks for more.
+#define TSC2046_SPI_HZ	2000000
+
+
 #define TSC2046_CMD_X		0xD0	// Start, X position, 12-bit, differential, power down between
 #define TSC2046_CMD_Y		0x90	// Start, Y position, 12-bit, differential, power down between
 
@@ -18,7 +23,7 @@ static int16_t _readChannel(PifTsc2046* p_owner, uint8_t command)
 	uint8_t write[3] = { command, 0, 0 };
 	uint8_t read[3] = { 0, 0, 0 };
 
-	pifSpiDevice_Transfer((PifSpiDevice *)p_owner->_p_device, write, read, 3);
+	pifSpiDevice_Transfer(&p_owner->_p_device->parent, write, read, 3);
 	return ((read[1] << 8) | read[2]) >> 3;
 }
 
@@ -50,7 +55,7 @@ static BOOL _actTouchPressure(PifTouchScreen* p_parent)
 
 BOOL pifTsc2046_Init(PifTsc2046 *p_owner, PifId id, PifTftLcd *p_lcd, int16_t left_x, int16_t right_x, int16_t top_y, int16_t bottom_y, PifSpiPort *p_port, PifContext *p_context, PifActTsc2046Pen act_pen)
 {
-	PifSpiDevice *p_device;
+	PifSpiRegDevice *p_reg;
 
 	if (!p_owner || !p_lcd || !p_port || !act_pen) {
 		pif_error = E_INVALID_PARAM;
@@ -61,25 +66,30 @@ BOOL pifTsc2046_Init(PifTsc2046 *p_owner, PifId id, PifTftLcd *p_lcd, int16_t le
 
 	if (!pifTouchScreen_Init(&p_owner->parent, id, p_lcd, left_x, right_x, top_y, bottom_y)) return FALSE;
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
-	if (!p_device) return FALSE;
-	p_owner->_p_device = &p_device->parent;
+	// The control byte of the chip says read or write itself, so iaddr_read_bit stays 0.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, TSC2046_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) goto fail;
+	p_owner->_p_device = p_reg;
 
-	if (!pifTouchScreen_AttachAction(&p_owner->parent, _actTouchPosition, _actTouchPressure)) return FALSE;
+	if (!pifTouchScreen_AttachAction(&p_owner->parent, _actTouchPosition, _actTouchPressure)) goto fail;
 
 	p_owner->__act_pen = act_pen;
 	return TRUE;
+
+fail:
+	pifTsc2046_Clear(p_owner);
+	return FALSE;
 }
 
-void pifTsc2046_Clear(PifTsc2046* p_owner)
+BOOL pifTsc2046_Clear(PifTsc2046 *p_owner)
 {
-	if (!p_owner) return;
+	PifSpiDevice *p_device;
 
-	if (p_owner->_p_device) {
-		PifSpiDevice *p_device = (PifSpiDevice *)p_owner->_p_device;
+	if (!p_owner) return TRUE;
 
-		pifSpiPort_RemoveDevice(p_device->_p_port, p_device);
-		p_owner->_p_device = NULL;
-	}
+	p_device = p_owner->_p_device ? &p_owner->_p_device->parent : NULL;
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+	p_owner->_p_device = NULL;
 	pifTouchScreen_Clear(&p_owner->parent);
+	return TRUE;
 }

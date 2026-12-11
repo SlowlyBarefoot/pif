@@ -7,6 +7,7 @@
 #define PIF_BMP280_I2C_H
 
 
+#include "communication/pif_i2c.h"
 #include "sensor/baro/pif_bmp280.h"
 
 

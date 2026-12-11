@@ -193,7 +193,7 @@ DIMENSIONS:
 #define PIF_BASIC_H
 
 
-#include "core/pif.h"
+#include "core/pif_task.h"
 
 #ifndef PIF_BASIC_LINE_SIZE
 	#define PIF_BASIC_LINE_SIZE	80		///< Longest line of a program

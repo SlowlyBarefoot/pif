@@ -7,6 +7,7 @@
 #define PIF_DPS310_I2C_H
 
 
+#include "communication/pif_i2c.h"
 #include "sensor/baro/pif_dps310.h"
 
 

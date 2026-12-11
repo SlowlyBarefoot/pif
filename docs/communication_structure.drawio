@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" type="device">
   <diagram id="pif-communication" name="Communication">
-    <mxGraphModel dx="1240" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1260" pageHeight="900" math="0" shadow="0">
+    <mxGraphModel dx="1240" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1560" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
@@ -56,7 +56,7 @@
         <mxCell id="w2c" value="__protocol (숨김) ▷ Protocol&lt;br&gt;전이중 전송, idle 바이트(0xFF) 채움" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="955" y="260" width="230" height="60" as="geometry"/>
         </mxCell>
-        <mxCell id="w2b" value="_p_device : PifSpiDevice *" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="w2b" value="_p_device : PifSpiRegDevice *" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="955" y="335" width="230" height="40" as="geometry"/>
         </mxCell>
 
@@ -67,8 +67,8 @@
         <mxCell id="i2c" value="&lt;b&gt;PifI2cDevice / PifI2cPort&lt;/b&gt; (pif_i2c)&lt;br&gt;act_read · act_write · act_check · act_recover&lt;br&gt;pifI2cPort_sigEndTransfer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="410" y="700" width="360" height="70" as="geometry"/>
         </mxCell>
-        <mxCell id="spi" value="&lt;b&gt;PifSpiDevice / PifSpiPort&lt;/b&gt; (pif_spi)&lt;br&gt;act_transfer · act_start_transfer · act_read · act_write&lt;br&gt;act_start_read · act_is_busy · pifSpiPort_sigEndTransfer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
-          <mxGeometry x="840" y="700" width="360" height="70" as="geometry"/>
+        <mxCell id="spi" value="&lt;b&gt;PifSpiRegDevice / PifSpiBusDevice&lt;/b&gt; (pif_spi)&lt;br&gt;장치가 둘 중 어느 쪽인지는 _type이 말한다&lt;br&gt;SDT_REG: 주소 다음 데이터, CS 하나가 한 전송 · iaddr_read_bit&lt;br&gt;SDT_BUS: 스스로 프레이밍한다 · __transfer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="840" y="700" width="360" height="100" as="geometry"/>
         </mxCell>
 
         <!-- Board drivers -->
@@ -81,11 +81,24 @@
         <mxCell id="bi2c" value="보드 I2C 드라이버" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="410" y="830" width="360" height="40" as="geometry"/>
         </mxCell>
+        <mxCell id="spibus" value="&lt;b&gt;PifSpiDevice / PifSpiPort&lt;/b&gt; (pif_spi)&lt;br&gt;두 종류의 바탕이자 버스: 한 번에 한 장치만 잡는다&lt;br&gt;pifSpiPort_AddDevice(SDT_REG / SDT_BUS) · 자리 하나가 장치 하나&lt;br&gt;act_select · act_transfer · act_setup&lt;br&gt;act_start_transfer · act_is_busy · pifSpiPort_sigEndTransfer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="840" y="820" width="670" height="85" as="geometry"/>
+        </mxCell>
         <mxCell id="bspi" value="보드 SPI 드라이버" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=12;" vertex="1" parent="1">
-          <mxGeometry x="840" y="830" width="360" height="40" as="geometry"/>
+          <mxGeometry x="840" y="955" width="670" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e16b" value="act_*" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="spibus" target="bspi">
+          <mxGeometry relative="1" as="geometry"/>
         </mxCell>
 
         <!-- Legend -->
+        <mxCell id="sdspi" value="&lt;b&gt;PifSdSpi&lt;/b&gt; (storage/pif_sd_spi)&lt;br&gt;SD 프로토콜: 명령 · 응답 · 데이터에 걸쳐 CS를 쥔다&lt;br&gt;SDT_BUS로 붙는다: 레지스터 모델이 없어 PifDeviceReg 아래가 아니다" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="700" width="280" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e17" value="_p_device&lt;br&gt;pifSpiDevice_*()" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="sdspi" target="spibus">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
         <mxCell id="legend" value="&lt;b&gt;범례&lt;/b&gt;&lt;br&gt;&lt;br&gt;─▷ &amp;nbsp;parent: 첫 멤버로 상속&lt;br&gt;──&amp;gt; &amp;nbsp;참조 · 호출&lt;br&gt;┄┄ &amp;nbsp;래퍼: 장치 · 스트림 · 프로토콜을 묶음&lt;br&gt;&lt;br&gt;&lt;font color=&quot;#6c8ebf&quot;&gt;■&lt;/font&gt; 클라이언트 &amp;nbsp;&lt;font color=&quot;#82b366&quot;&gt;■&lt;/font&gt; 스트림 계층&lt;br&gt;&lt;font color=&quot;#d79b00&quot;&gt;■&lt;/font&gt; 장치 계층 &amp;nbsp;&lt;font color=&quot;#9673a6&quot;&gt;■&lt;/font&gt; 래퍼 &amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;■&lt;/font&gt; 보드" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="40" y="640" width="330" height="170" as="geometry"/>
         </mxCell>
@@ -147,7 +160,7 @@
         <mxCell id="e11" value="parent" style="endArrow=block;endFill=0;endSize=10;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="i2c" target="devreg">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e12" value="parent" style="endArrow=block;endFill=0;endSize=10;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="spi" target="devreg">
+        <mxCell id="e12" value="reg (SDT_REG만)" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="spi" target="devreg">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
 
@@ -161,7 +174,7 @@
         <mxCell id="e15" value="act_*" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="i2c" target="bi2c">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e16" value="act_*" style="endArrow=classic;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="spi" target="bspi">
+        <mxCell id="e16" value="parent" style="endArrow=block;endFill=0;endSize=10;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;labelBackgroundColor=#ffffff;fontSize=11;" edge="1" parent="1" source="spi" target="spibus">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>

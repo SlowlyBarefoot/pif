@@ -2,6 +2,9 @@
 #include "sensor/temp/pif_max31855.h"
 
 
+#define MAX31855_SPI_HZ	5000000	///< Fastest the converter takes on SPI.
+
+
 /**
  * @fn _measure
  * @brief Reads the device once.
@@ -15,7 +18,7 @@ static BOOL _measure(PifMax31855* p_owner, int16_t* p_quarter, double* p_interna
 	uint8_t raw[4];
 	int16_t data;
 
-	if (!pifSpiDevice_Transfer((PifSpiDevice *)p_owner->_p_device, NULL, raw, 4)) return FALSE;
+	if (!pifSpiDevice_Transfer(&p_owner->_p_device->parent, NULL, raw, 4)) return FALSE;
 	if ((raw[1] & 1) || (raw[3] & 7)) {
 		pif_error = E_WRONG_DATA;
 		return FALSE;
@@ -97,7 +100,7 @@ static uint32_t _doTask(PifTask* p_task)
 
 BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context)
 {
-	PifSpiDevice *p_device;
+	PifSpiRegDevice *p_reg;
 
 	if (!p_owner || !p_port) {
 		pif_error = E_INVALID_PARAM;
@@ -106,9 +109,11 @@ BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifCon
 
 	memset(p_owner, 0, sizeof(PifMax31855));
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
-    if (!p_device) return FALSE;
-    p_owner->_p_device = &p_device->parent;
+	// The converter has no registers: a read is four bytes under one chip select, so there is no address
+	// and no read bit.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, MAX31855_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
+	p_owner->_p_device = p_reg;
 
 	if (id == PIF_ID_AUTO) id = pif_id++;
     p_owner->parent._id = id;
@@ -116,23 +121,23 @@ BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifCon
     return TRUE;
 }
 
-void pifMax31855_Clear(PifMax31855* p_owner)
+BOOL pifMax31855_Clear(PifMax31855 *p_owner)
 {
+	PifSpiDevice *p_device = p_owner->_p_device ? &p_owner->_p_device->parent : NULL;
+
+	// The device goes first: refused, nothing else is undone and the call can be made again.
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+
 #ifdef COLLECT_SIGNAL_MAX31855
 	pifMax31855_ResetCsFlag(p_owner, PIF_CS_INDEX_ALL, M3_CSF_ALL_BIT);
 #endif
-
-	if (p_owner->_p_device) {
-		PifSpiDevice *p_device = (PifSpiDevice *)p_owner->_p_device;
-
-		pifSpiPort_RemoveDevice(p_device->_p_port, p_device);
-    	p_owner->_p_device = NULL;
-	}
+	p_owner->_p_device = NULL;
 
 	if (p_owner->_p_task) {
 		pifTaskManager_Remove(p_owner->_p_task);
 		p_owner->_p_task = NULL;
 	}
+	return TRUE;
 }
 
 BOOL pifMax31855_AttachFilter(PifMax31855* p_owner, PifNoiseFilter* p_filter)

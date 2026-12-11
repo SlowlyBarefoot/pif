@@ -365,7 +365,7 @@ int main(void)
         if (s_failed) failed++;
     }
     pifNorFlash_Clear(&s_flash);
-    pifSpiPort_Clear(&s_emu_port);
+    _emuClear();
     printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

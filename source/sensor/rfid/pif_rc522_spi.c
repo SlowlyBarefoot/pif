@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "sensor/rfid/pif_rc522_spi.h"
 
+#include <string.h>
+
+
+#define RC522_SPI_HZ	10000000	///< Fastest the chip takes on SPI.
 
 // Address byte of the chip: the register in bits 6-1, bit 0 always 0, bit 7 for a read.
 #define RC522_SPI_ADDR(REG)			(uint8_t)(((REG) << 1) & 0x7E)
@@ -42,7 +46,7 @@ static BOOL _deviceRead(PifSpiDevice *p_device, uint8_t reg, uint8_t *p_data, ui
  */
 static BOOL _read(PifRc522 *p_owner, uint8_t reg, uint8_t *p_data, uint8_t size)
 {
-	return _deviceRead((PifSpiDevice *)p_owner->_p_device, reg, p_data, size);
+	return _deviceRead((PifSpiDevice *)p_owner->_p_device->_p_context, reg, p_data, size);
 }
 
 /**
@@ -60,26 +64,22 @@ static BOOL _write(PifRc522 *p_owner, uint8_t reg, uint8_t *p_data, uint8_t size
 
 	tx[0] = RC522_SPI_ADDR(reg);
 	memcpy(&tx[1], p_data, size);
-	return pifSpiDevice_Transfer((PifSpiDevice *)p_owner->_p_device, tx, NULL, (size_t)size + 1);
+	return pifSpiDevice_Transfer((PifSpiDevice *)p_owner->_p_device->_p_context, tx, NULL, (size_t)size + 1);
 }
 
 static const PifRc522Ops s_ops = { _read, _write };
 
 
-BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
+BOOL pifRc522Spi_Detect(PifSpiPort *p_port, PifContext *p_context)
 {
 	uint8_t version;
-	PifSpiDevice *p_device;
+	PifSpiRegDevice *p_reg;
 
-	if (!p_spi) {
-		pif_error = E_INVALID_PARAM;
-		return FALSE;
-	}
+	// The address byte of the chip carries the read bit itself, so iaddr_read_bit stays 0.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_TemporaryDevice(p_port, RC522_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
 
-	p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
-	if (!p_device) return FALSE;
-
-	if (!_deviceRead(p_device, RC522_REG_VERSION, &version, 1)) return FALSE;
+	if (!_deviceRead(&p_reg->parent, RC522_REG_VERSION, &version, 1)) return FALSE;
 	// 0x91 and 0x92 are the NXP versions 1.0 and 2.0; the clones answer with something else again, so
 	// only a bus that reads as idle is taken for no chip.
 	if (version == 0x00 || version == 0xFF) {
@@ -89,20 +89,22 @@ BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 	return TRUE;
 }
 
-BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, const char *name)
+BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context,
+		const char *name)
 {
-	PifSpiDevice *p_device;
+	PifSpiRegDevice *p_reg;
 
-	if (!p_owner || !p_spi) {
+	if (!p_owner || !p_port) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
 
 	memset(p_owner, 0, sizeof(PifRc522));
+	// The address byte of the chip carries the read bit itself, so iaddr_read_bit stays 0.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, RC522_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
 
-	p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
-	if (!p_device) return FALSE;
-	p_owner->_p_device = &p_device->parent;
+	p_owner->_p_device = &p_reg->reg;
 	p_owner->__p_ops = &s_ops;
 
 	if (!pifRc522_Config(p_owner, id, name)) goto fail;
@@ -113,13 +115,13 @@ fail:
 	return FALSE;
 }
 
-void pifRc522Spi_Clear(PifRc522 *p_owner)
+BOOL pifRc522Spi_Clear(PifRc522 *p_owner)
 {
-	pifRc522_Clear(p_owner);
-	if (p_owner->_p_device) {
-		PifSpiDevice *p_device = (PifSpiDevice *)p_owner->_p_device;
+	PifSpiDevice *p_device = p_owner->_p_device ? (PifSpiDevice *)p_owner->_p_device->_p_context : NULL;
 
-		pifSpiPort_RemoveDevice(p_device->_p_port, p_device);
-		p_owner->_p_device = NULL;
-	}
+	// The device goes first: refused, the detect task is left running rather than half torn down.
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+	pifRc522_Clear(p_owner);
+	p_owner->_p_device = NULL;
+	return TRUE;
 }

@@ -1,16 +1,96 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "communication/pif_spi.h"
 
+#include <stddef.h>
+#include <string.h>
+
+
+#define SPI_REG_IADDR_MAX	4		// Bytes of iaddr, which is a uint32_t
+
+/// Size of a place in the port's device list, and of the borrowed device: the larger of the two kinds, so
+/// that either goes in one. Written as a MAX of them both, not as the one that is larger today, so a third
+/// kind is counted here the moment it is added.
+#define SPI_DEVICE_SIZE		MAX(sizeof(PifSpiBusDevice), sizeof(PifSpiRegDevice))
+
 
 /**
- * @brief Takes the port for a transfer of the device.
- * @return FALSE with pif_error set to E_INVALID_STATE while a background transfer holds it.
+ * @fn _reg
+ * @brief The device of SDT_REG a device really is, or NULL for one of SDT_BUS.
+ * @details A device is the first member of the PifSpiBusDevice or PifSpiRegDevice it was added as, so the
+ *          cast down to that is the whole of it. It is checked and done here, in this file, and the drivers
+ *          above are given what it returns.
  */
-static BOOL _takePort(PifSpiDevice* p_device)
+static PifSpiRegDevice *_reg(PifSpiDevice *p_device)
 {
-	PifSpiPort* p_port = p_device->_p_port;
+	if (p_device->_type != SDT_REG) return NULL;
+	return (PifSpiRegDevice *)p_device;
+}
 
+/**
+ * @fn _getTransfer
+ * @brief How the device's transfer stands, wherever its kind keeps it.
+ * @details A device of SDT_BUS keeps it in __transfer, as the state this module's own callers read. One of
+ *          SDT_REG keeps it in the _state of its register access, as the state its driver reads through the
+ *          pifDeviceReg_ functions. It is one thing told two ways, and these two functions are where the
+ *          telling happens: nothing else in this file knows which kind holds it where.
+ */
+static PifSpiTransferState _getTransfer(PifSpiDevice *p_device)
+{
+	if (p_device->_type == SDT_BUS) return ((PifSpiBusDevice *)p_device)->__transfer;
+
+	switch (((PifSpiRegDevice *)p_device)->reg._state) {
+	case DRS_RUN:		return STS_RUN;
+	case DRS_COMPLETE:	return STS_COMPLETE;
+	case DRS_ERROR:		return STS_ERROR;
+	default:			return STS_IDLE;
+	}
+}
+
+/**
+ * @fn _setTransfer
+ * @brief Puts the device's transfer where its kind keeps it.
+ */
+static void _setTransfer(PifSpiDevice *p_device, PifSpiTransferState state)
+{
+	if (p_device->_type == SDT_BUS) {
+		((PifSpiBusDevice *)p_device)->__transfer = state;
+		return;
+	}
+
+	switch (state) {
+	case STS_RUN:		((PifSpiRegDevice *)p_device)->reg._state = DRS_RUN;		break;
+	case STS_COMPLETE:	((PifSpiRegDevice *)p_device)->reg._state = DRS_COMPLETE;	break;
+	case STS_ERROR:		((PifSpiRegDevice *)p_device)->reg._state = DRS_ERROR;		break;
+	default:			((PifSpiRegDevice *)p_device)->reg._state = DRS_IDLE;		break;
+	}
+}
+
+/**
+ * @fn _device
+ * @brief The device a register access speaks through.
+ * @details Nothing above this file ever drives a register access: it drives the device, which is what the
+ *          access is a member of. Only the PifDeviceReg callbacks arrive from the other side, holding the
+ *          access alone, and this is how they get back: the device is what pifDeviceReg_Init() was given as
+ *          the context, so the way back is the context, and a driver that kept only the access reads it the
+ *          same way -- (PifSpiDevice *)p_reg->_p_context.
+ */
+static PifSpiDevice *_device(PifDeviceReg *p_owner)
+{
+	return (PifSpiDevice *)p_owner->_p_context;
+}
+
+
+/**
+ * @fn _take
+ * @brief Gives the port to a device, or tells it that another one has it.
+ */
+static BOOL _take(PifSpiDevice *p_device)
+{
+	PifSpiPort *p_port = p_device->_p_port;
+
+	if (p_port->__use_device == p_device) return TRUE;
 	if (p_port->__use_device) {
+		p_port->error_count++;
 		pif_error = E_INVALID_STATE;
 		return FALSE;
 	}
@@ -19,128 +99,294 @@ static BOOL _takePort(PifSpiDevice* p_device)
 }
 
 /**
- * @brief Marks a background transfer of the device as running and the port as held until
- *        pifDeviceReg_CheckTransfer() reports it over.
+ * @fn _setup
+ * @brief Puts the bus in the shape the device asked for, if it is not in it already.
+ *
+ * Only ever called with every chip select high, which is what lets a port stop the peripheral to change the
+ * clock. A device whose hz is 0 asks for nothing and leaves the port as it stands.
  */
-static void _beginBackground(PifSpiDevice* p_device)
+static void _setup(PifSpiDevice *p_device)
 {
-	p_device->parent._state = DRS_RUN;
-	p_device->parent.__start_time1ms = pif_cumulative_timer1ms;
+	PifSpiPort *p_port = p_device->_p_port;
+
+	if (!p_port->act_setup || !p_device->_hz) return;
+	if (p_port->__set_hz == p_device->_hz && p_port->__set_mode == p_device->_mode) return;
+
+	(*p_port->act_setup)(p_device);
+	p_port->__set_hz = p_device->_hz;
+	p_port->__set_mode = p_device->_mode;
 }
 
-static void _failBackground(PifSpiDevice* p_device)
+/**
+ * @fn _deselect
+ * @brief Lets a chip select go high, if it is low.
+ */
+static void _deselect(PifSpiDevice *p_device)
 {
-	p_device->_p_port->__use_device = NULL;
+	if (!p_device->__selected) return;
+	(*p_device->_p_port->act_select)(p_device, FALSE);
+	p_device->__selected = FALSE;
+}
+
+/**
+ * @fn _initDevice
+ * @brief Puts a device of either kind in a place of SPI_DEVICE_SIZE, with nothing of a device that was there
+ *        before it left.
+ * @details The whole place is cleared, not the PifSpiDevice at the front of it: a place is reused, and a
+ *          register access left in it by the device before would carry that device's ops and read bit into
+ *          this one. The register access of an SDT_REG device is set up afterwards, by the caller.
+ */
+static void _initDevice(PifSpiDevice *p_device, PifSpiPort *p_port, PifId id, uint32_t hz,
+		PifSpiDeviceType type, PifContext *p_context)
+{
+	memset(p_device, 0, SPI_DEVICE_SIZE);
+	if (id == PIF_ID_AUTO) id = pif_id++;
+	p_device->_id = id;
+	p_device->_type = type;
+	p_device->_p_port = p_port;
+	p_device->_p_context = p_context;
+	p_device->_hz = hz;
+}
+
+
+/**
+ * @fn _transfer
+ * @brief Moves bytes with the chip selects as they are, for the device holding the port.
+ * @details The bytes and nothing else: who holds the port and where its chip select is are settled before
+ *          this is called. pifSpiDevice_Transfer() does that settling for the kind of device it is given,
+ *          and the register paths in this file do it for themselves, so both end here.
+ */
+static BOOL _transfer(PifSpiDevice *p_device, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+	PifSpiPort *p_port = p_device->_p_port;
+
+	if (!size) return TRUE;
+
+	if (!(*p_port->act_transfer)(p_port, p_write, p_read, size)) {
+		p_port->error_count++;
+		pif_error = E_TRANSFER_FAILED;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/**
+ * @fn _startTransfer
+ * @brief Starts what _transfer() does and returns without waiting for it, for the device holding the port.
+ *
+ * A port that cannot transfer in the background moves the bytes here and now, and the transfer is already
+ * over when this returns. Either way the state goes where the device's kind keeps it.
+ */
+static BOOL _startTransfer(PifSpiDevice *p_device, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+	PifSpiPort *p_port = p_device->_p_port;
+
+	_setTransfer(p_device, STS_RUN);
+	if (!p_port->act_start_transfer) {
+		// Moved at once: a failure is told here and now, not when the transfer is asked about.
+		if (!(*p_port->act_transfer)(p_port, p_write, p_read, size)) goto fail;
+		_setTransfer(p_device, STS_COMPLETE);
+		return TRUE;
+	}
+
+	if (!(*p_port->act_start_transfer)(p_port, p_write, p_read, size)) goto fail;
+	return TRUE;
+
+fail:
+	_setTransfer(p_device, STS_IDLE);
+	p_port->error_count++;
+	pif_error = E_TRANSFER_FAILED;
+	return FALSE;
+}
+
+/**
+ * @fn _pollBusy
+ * @brief Ends a running transfer on a port that reports the end with act_is_busy instead of signalling it.
+ */
+static void _pollBusy(PifSpiDevice *p_device)
+{
+	PifSpiPort *p_port = p_device->_p_port;
+
+	if (_getTransfer(p_device) != STS_RUN) return;
+	if (p_port->act_is_busy && !(*p_port->act_is_busy)(p_port)) _setTransfer(p_device, STS_COMPLETE);
+}
+
+/**
+ * @fn _takeReg
+ * @brief Takes the port for a register transfer, which wants it free of every device, this one included.
+ * @details pifSpiDevice_Take() lets the holder take it again, which an SDT_BUS device needs inside a
+ *          conversation of its own. A port held when a register transfer begins is held by a transfer
+ *          pifDeviceReg_CheckTransfer() has not reported over, and cutting into it would lose it.
+ */
+static BOOL _takeReg(PifSpiDevice *p_device)
+{
+	if (p_device->_p_port->__use_device) {
+		p_device->_p_port->error_count++;
+		pif_error = E_INVALID_STATE;
+		return FALSE;
+	}
+	return pifSpiDevice_Take(p_device);
+}
+
+/**
+ * @fn _countError
+ * @brief Counts on the bus what went wrong in the register model. Only what the bus cannot see for itself:
+ *        it counts every transfer it refused or the port gave up, so counting those again would count them
+ *        twice.
+ */
+static void _countError(PifSpiDevice *p_device)
+{
 	p_device->_p_port->error_count++;
-	p_device->parent._state = DRS_IDLE;
+}
+
+/**
+ * @fn _open
+ * @brief Pulls the chip select low and sends the internal address, if there is one.
+ * @return FALSE with pif_error set when the bus would not take it.
+ */
+static BOOL _open(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize)
+{
+	uint32_t read_bit = ((PifSpiRegDevice *)p_device)->iaddr_read_bit;
+	uint8_t addr[SPI_REG_IADDR_MAX];
+	uint8_t i;
+
+	if (!pifSpiDevice_Select(p_device, TRUE)) return FALSE;
+	if (!isize) return TRUE;
+
+	if (read_bit) {
+		if (write) iaddr &= ~read_bit;
+		else iaddr |= read_bit;
+	}
+	// Most significant byte first: one register byte of a sensor, or a command and a 24-bit address of a
+	// flash, come out the way the chip reads them.
+	for (i = 0; i < isize; i++) addr[i] = (uint8_t)(iaddr >> (8 * (isize - 1 - i)));
+	return _transfer(p_device, addr, NULL, isize);
+}
+
+/**
+ * @fn _failReg
+ * @brief Gives the bus back after a background transfer that will not finish. The bus has counted it.
+ */
+static void _failReg(PifSpiDevice *p_device)
+{
+	pifSpiDevice_Give(p_device);
+	((PifSpiRegDevice *)p_device)->reg._state = DRS_IDLE;
 	pif_error = E_TRANSFER_FAILED;
 }
 
 /**
- * @brief Runs a blocking read or write in pieces of max_transfer_size, each a transfer of its own
- *        with its own internal address.
+ * @fn _regTransfer
+ * @brief Runs a blocking read or write in pieces of max_transfer_size, each a chip select of its own with
+ *        its own internal address. The bus is held across all of them, so nothing else gets between them.
  * @return TRUE on success, otherwise FALSE with pif_error set.
  */
-static BOOL _transfer(PifSpiDevice* p_device, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _regTransfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t *p_data,
+		size_t size)
 {
-	PifSpiPort* p_port = p_device->_p_port;
-	PifActSpiRead act = write ? p_port->act_write : p_port->act_read;
-	uint16_t max_size = p_device->parent.max_transfer_size;
+	PifSpiRegDevice *p_reg;
+	uint16_t max_size;
 	size_t len, ptr;
+	BOOL ok = TRUE;
 
-	if (!act) {
+	if (!p_device || !p_device->_p_port || isize > SPI_REG_IADDR_MAX) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
-	if (!_takePort(p_device)) return FALSE;
-
-	// Each piece sends its own internal address: a port ends the chip select with every call, so
-	// a piece without an address would start the device over somewhere else.
-	ptr = 0;
-	while (size) {
-		len = (max_size && size > max_size) ? max_size : size;
-		if (!(*act)(p_device, iaddr + ptr, isize, p_data + ptr, len)) {
-			p_port->__use_device = NULL;
-			p_port->error_count++;
-			pif_error = E_TRANSFER_FAILED;
-			return FALSE;
-		}
-		ptr += len;
-		size -= len;
+	p_reg = _reg(p_device);
+	if (!p_reg) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
 	}
-	p_port->__use_device = NULL;
-	return TRUE;
+	if (!_takeReg(p_device)) return FALSE;
+	max_size = p_reg->reg.max_transfer_size;
+
+	// Each piece sends its own internal address: the chip select ends with every piece, so a piece without
+	// an address would start the device over somewhere else.
+	ptr = 0;
+	while (ptr < size) {
+		len = (max_size && size - ptr > max_size) ? max_size : size - ptr;
+		if (!_open(p_device, write, iaddr + ptr, isize)) {
+			ok = FALSE;
+			break;
+		}
+		if (!_transfer(p_device, write ? p_data + ptr : NULL, write ? NULL : p_data + ptr, len)) {
+			ok = FALSE;
+			break;
+		}
+		pifSpiDevice_Select(p_device, FALSE);
+		ptr += len;
+	}
+
+	pifSpiDevice_Give(p_device);
+	return ok;
 }
 
-static BOOL _read(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _read(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	return _transfer((PifSpiDevice*)p_owner, FALSE, iaddr, isize, p_data, size);
+	return _regTransfer(_device(p_owner), FALSE, iaddr, isize, p_data, size);
 }
 
-static BOOL _write(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _write(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	return _transfer((PifSpiDevice*)p_owner, TRUE, iaddr, isize, p_data, size);
+	return _regTransfer(_device(p_owner), TRUE, iaddr, isize, p_data, size);
 }
 
 /**
- * @brief Starts a read or write in one piece with act_start, or makes it at once with act when the
- *        port has no act_start, and leaves the port held until pifDeviceReg_CheckTransfer() reports it
- *        over.
+ * @fn _regStartTransfer
+ * @brief Takes the bus, sends the internal address, and leaves the data to the bus in the background. The
+ *        bus stays held and the chip select stays low until pifDeviceReg_CheckTransfer() reports it over.
+ *        A bus that cannot transfer in the background moves the bytes at once and reports it over then.
  * @return TRUE if the transfer was started, otherwise FALSE with pif_error set.
  */
-static BOOL _startTransfer(PifDeviceReg* p_owner, PifActSpiRead act_start, PifActSpiRead act, uint32_t iaddr,
-		uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _regStartTransfer(PifDeviceReg *p_owner, BOOL write, uint32_t iaddr, uint8_t isize,
+		uint8_t *p_data, size_t size)
 {
-	PifSpiDevice* p_device = (PifSpiDevice*)p_owner;
+	PifSpiDevice *p_device = _device(p_owner);
 
-	if ((!act_start && !act) || !size || (p_owner->max_transfer_size && size > p_owner->max_transfer_size)) {
+	// The access came from the device, so its kind is not in question: these callbacks are only ever given
+	// to a device of SDT_REG.
+	if (!p_device->_p_port || !size || isize > SPI_REG_IADDR_MAX
+			|| (p_owner->max_transfer_size && size > p_owner->max_transfer_size)) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
-	if (!_takePort(p_device)) return FALSE;
+	if (!_takeReg(p_device)) return FALSE;
 
-	_beginBackground(p_device);
-	if (act_start) {
-		if (!(*act_start)(p_device, iaddr, isize, p_data, size)) {
-			_failBackground(p_device);
-			return FALSE;
-		}
+	// Running from here, so that the chip select and the internal address of this transfer are inside it, and
+	// _takeReg() turns another call away meanwhile. _startTransfer() says it again at the end.
+	p_owner->_state = DRS_RUN;
+	p_owner->__start_time1ms = pif_cumulative_timer1ms;
+	if (!_open(p_device, write, iaddr, isize)) {
+		_failReg(p_device);
+		return FALSE;
 	}
-	else {
-		if (!(*act)(p_device, iaddr, isize, p_data, size)) {
-			_failBackground(p_device);
-			return FALSE;
-		}
-		p_owner->_state = DRS_COMPLETE;
+	if (!_startTransfer(p_device, write ? p_data : NULL, write ? NULL : p_data, size)) {
+		_failReg(p_device);
+		return FALSE;
 	}
 	return TRUE;
 }
 
-static BOOL _startRead(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _startRead(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	PifSpiPort* p_port = ((PifSpiDevice*)p_owner)->_p_port;
-
-	return _startTransfer(p_owner, p_port->act_start_read, p_port->act_read, iaddr, isize, p_data, size);
+	return _regStartTransfer(p_owner, FALSE, iaddr, isize, p_data, size);
 }
 
-static BOOL _startWrite(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
+static BOOL _startWrite(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	PifSpiPort* p_port = ((PifSpiDevice*)p_owner)->_p_port;
-
-	return _startTransfer(p_owner, p_port->act_start_write, p_port->act_write, iaddr, isize, p_data, size);
+	return _regStartTransfer(p_owner, TRUE, iaddr, isize, p_data, size);
 }
 
-static PifDeviceRegState _checkTransfer(PifDeviceReg* p_owner)
+static PifDeviceRegState _checkTransfer(PifDeviceReg *p_owner)
 {
-	PifSpiDevice* p_device = (PifSpiDevice*)p_owner;
-	PifSpiPort* p_port = p_device->_p_port;
+	PifSpiDevice *p_device = _device(p_owner);
 	PifDeviceRegState state;
 
-	if (p_port->__use_device != p_device) return DRS_IDLE;
+	if (p_owner->_state == DRS_IDLE) return DRS_IDLE;
 
-	if (p_owner->_state == DRS_RUN && p_port->act_is_busy && !(*p_port->act_is_busy)(p_device)) {
-		p_owner->_state = DRS_COMPLETE;
-	}
+	// _state is where a device of SDT_REG keeps its transfer, so a port that reports the end with
+	// act_is_busy ends it here, in the state this function is about to read.
+	_pollBusy(p_device);
 	state = p_owner->_state;
 	if (state == DRS_RUN) {
 		if (pif_cumulative_timer1ms - p_owner->__start_time1ms <= p_owner->timeout) return DRS_RUN;
@@ -148,15 +394,20 @@ static PifDeviceRegState _checkTransfer(PifDeviceReg* p_owner)
 		state = DRS_ERROR;
 	}
 
-	if (state == DRS_ERROR) p_port->error_count++;
-	p_port->__use_device = NULL;
+	if (state == DRS_ERROR) _countError(p_device);
+	// Raises the chip select and gives the bus back, and gives up a transfer that ran past the timeout:
+	// the port goes on moving its bytes, so its buffer has to outlive it.
+	pifSpiDevice_Give(p_device);
 	p_owner->_state = DRS_IDLE;
 	return state;
 }
 
-static BOOL _isBusy(PifDeviceReg* p_owner)
+static BOOL _isBusy(PifDeviceReg *p_owner)
 {
-	return ((PifSpiDevice*)p_owner)->_p_port->__use_device != NULL;
+	PifSpiDevice *p_device = _device(p_owner);
+
+	if (!p_device || !p_device->_p_port) return FALSE;
+	return pifSpiPort_IsHeld(p_device->_p_port);
 }
 
 static const PifDeviceRegOps c_device_ops = {
@@ -169,129 +420,303 @@ static const PifDeviceRegOps c_device_ops = {
 };
 
 
-BOOL pifSpiPort_Init(PifSpiPort* p_owner, PifId id, uint8_t device_count)
+BOOL pifSpiPort_Init(PifSpiPort *p_owner, PifId id, uint8_t device_count)
 {
 	if (!p_owner || !device_count) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
 
-    memset(p_owner, 0, sizeof(PifSpiPort));
-
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
-    if (!pifObjArray_Init(&p_owner->__devices, sizeof(PifSpiDevice), device_count, NULL)) goto fail;
-    return TRUE;
-
-fail:
-	pifSpiPort_Clear(p_owner);
-	return FALSE;
+	memset(p_owner, 0, sizeof(PifSpiPort));
+	if (id == PIF_ID_AUTO) id = pif_id++;
+	p_owner->_id = id;
+	// One list of devices, every place the size of the larger kind, so a device of either goes in one.
+	// Nothing of a device is allocated apart, so nothing of it has to be freed when it leaves: the list
+	// needs no clear event.
+	if (!pifObjArray_Init(&p_owner->__devices, SPI_DEVICE_SIZE, device_count, NULL)) {
+		pifSpiPort_Clear(p_owner);
+		return FALSE;
+	}
+	return TRUE;
 }
 
-void pifSpiPort_Clear(PifSpiPort* p_owner)
+void pifSpiPort_Clear(PifSpiPort *p_owner)
 {
 	pifObjArray_Clear(&p_owner->__devices);
 }
 
-PifSpiDevice *pifSpiPort_AddDevice(PifSpiPort *p_owner, PifId id, PifContext *p_context)
+PifSpiDevice *pifSpiPort_AddDevice(PifSpiPort *p_owner, PifId id, uint32_t hz, PifSpiDeviceType type,
+		PifContext *p_context)
 {
-	if (!p_owner) {
+	PifObjArrayIterator it;
+	PifSpiDevice *p_device;
+
+	if (!p_owner || (type != SDT_REG && type != SDT_BUS)) {
 		pif_error = E_INVALID_PARAM;
 		return NULL;
 	}
 
-	PifObjArrayIterator it = pifObjArray_Add(&p_owner->__devices);
-    if (!it) return NULL;
+	it = pifObjArray_Add(&p_owner->__devices);
+	if (!it) return NULL;
 
-    PifSpiDevice* p_device = (PifSpiDevice*)it->data;
-    pifDeviceReg_Init(&p_device->parent, id, p_context, &c_device_ops);
-    p_device->_p_port = p_owner;
-    return p_device;
+	p_device = (PifSpiDevice *)it->data;
+	_initDevice(p_device, p_owner, id, hz, type, p_context);
+	// The same id on both: one device, told two ways. _initDevice() cleared the whole place, so the read bit
+	// is 0 and nothing of the device that was here before is left in the access. The access is given the
+	// device as its context, which is the way back from the one to the other; the board's own context is in
+	// the device, where the port's actions read it.
+	if (type == SDT_REG) {
+		pifDeviceReg_Init(&((PifSpiRegDevice *)p_device)->reg, p_device->_id, p_device, &c_device_ops);
+	}
+	return p_device;
 }
 
-BOOL pifSpiPort_RemoveDevice(PifSpiPort* p_owner, PifSpiDevice* p_device)
+BOOL pifSpiPort_RemoveDevice(PifSpiPort *p_owner, PifSpiDevice *p_device)
 {
 	if (!p_device) return TRUE;
 
-	// A transfer still running may write into its buffer from an interrupt, and the port would be
-	// left pointing at the removed device.
+	// Removing the device that holds the port would leave the port pointing at freed memory with a chip
+	// select still low.
 	if (p_owner->__use_device == p_device) {
 		pif_error = E_INVALID_STATE;
 		return FALSE;
 	}
 
+	// The register model is a member of the device, so it leaves the port with it.
 	pifObjArray_Remove(&p_owner->__devices, p_device);
 	return TRUE;
 }
 
-PifSpiDevice *pifSpiPort_TemporaryDevice(PifSpiPort *p_owner, PifContext *p_context)
-{
-	static PifSpiDevice device;
+/// The one device a probe borrows, of the larger kind so that it serves as either. It is here and not on the
+/// port, so a probe leaves nothing behind on a port it found nothing on.
+static union {
+	PifSpiBusDevice bus;
+	PifSpiRegDevice reg;
+} s_temporary;
 
-	// Every call hands out the same device, so it cannot be cleared under a transfer it started.
-	if (p_owner->__use_device == &device) {
+PifSpiDevice *pifSpiPort_TemporaryDevice(PifSpiPort *p_owner, uint32_t hz, PifSpiDeviceType type,
+		PifContext *p_context)
+{
+	// Either kind lives in the one union, and the device is the first member of both of them.
+	PifSpiDevice *p_device = (PifSpiDevice *)&s_temporary;
+
+	if (!p_owner || (type != SDT_REG && type != SDT_BUS)) {
+		pif_error = E_INVALID_PARAM;
+		return NULL;
+	}
+	// Every call hands out the same device, so it cannot be cleared under a transfer it started, nor under a
+	// background transfer that was started through it and never collected. _type still says what the borrow
+	// before this one was, which is what says where that transfer's state is kept.
+	if (p_owner->__use_device == p_device || _getTransfer(p_device) == STS_RUN) {
 		pif_error = E_INVALID_STATE;
 		return NULL;
 	}
 
-	memset(&device, 0, sizeof(PifSpiDevice));
-	pifDeviceReg_Init(&device.parent, 0, p_context, &c_device_ops);
-	device._p_port = p_owner;
-	return &device;
+	_initDevice(p_device, p_owner, 0, hz, type, p_context);
+	if (type == SDT_REG) pifDeviceReg_Init(&s_temporary.reg.reg, 0, p_device, &c_device_ops);
+	return p_device;
 }
 
-BOOL pifSpiDevice_Transfer(PifSpiDevice* p_owner, uint8_t* p_write, uint8_t* p_read, size_t size)
+PifSpiRegDevice *pifSpiDevice_Reg(PifSpiDevice *p_owner)
 {
-	PifSpiPort* p_port;
+	PifSpiRegDevice *p_reg;
 
-	// A transfer is one chip select, so it cannot be split by max_transfer_size.
-	if (!p_owner || !p_owner->_p_port->act_transfer || !size || (!p_write && !p_read)
-			|| (p_owner->parent.max_transfer_size && size > p_owner->parent.max_transfer_size)) {
+	// NULL leaves pif_error as it is, so that this may be wrapped around the call that makes the device:
+	// what went wrong there is what the caller wants to hear about.
+	if (!p_owner) return NULL;
+
+	p_reg = _reg(p_owner);
+	if (!p_reg) pif_error = E_INVALID_PARAM;
+	return p_reg;
+}
+
+BOOL pifSpiDevice_Take(PifSpiDevice *p_owner)
+{
+	if (!p_owner || !p_owner->_p_port->act_select || !p_owner->_p_port->act_transfer) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
-	if (!_takePort(p_owner)) return FALSE;
+	if (!_take(p_owner)) return FALSE;
 
-	p_port = p_owner->_p_port;
-	(*p_port->act_transfer)(p_owner, p_write, p_read, size);
-	p_port->__use_device = NULL;
+	_deselect(p_owner);
+	_setup(p_owner);
 	return TRUE;
 }
 
-BOOL pifSpiDevice_StartTransfer(PifSpiDevice* p_owner, uint8_t* p_write, uint8_t* p_read, size_t size)
+void pifSpiDevice_Give(PifSpiDevice *p_owner)
 {
-	PifSpiPort* p_port;
+	if (!p_owner || p_owner->_p_port->__use_device != p_owner) return;
 
-	if (!p_owner || (!p_owner->_p_port->act_start_transfer && !p_owner->_p_port->act_transfer)
-			|| !size || (!p_write && !p_read)
-			|| (p_owner->parent.max_transfer_size && size > p_owner->parent.max_transfer_size)) {
+	_deselect(p_owner);
+	_setTransfer(p_owner, STS_IDLE);
+	p_owner->_p_port->__use_device = NULL;
+}
+
+BOOL pifSpiDevice_Select(PifSpiDevice *p_owner, BOOL select)
+{
+	if (!p_owner || !p_owner->_p_port->act_select || !p_owner->_p_port->act_transfer) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
-	if (!_takePort(p_owner)) return FALSE;
+	if (!_take(p_owner)) return FALSE;
 
-	p_port = p_owner->_p_port;
-	_beginBackground(p_owner);
-	if (!p_port->act_start_transfer) {
-		(*p_port->act_transfer)(p_owner, p_write, p_read, size);
-		p_owner->parent._state = DRS_COMPLETE;
+	if (!select) {
+		_deselect(p_owner);
 		return TRUE;
 	}
+	// Already low: selecting again would put a gap in the middle of a conversation.
+	if (p_owner->__selected) return TRUE;
 
-	if (!(*p_port->act_start_transfer)(p_owner, p_write, p_read, size)) {
-		_failBackground(p_owner);
+	_setup(p_owner);				// while the chip select is still high
+	(*p_owner->_p_port->act_select)(p_owner, TRUE);
+	p_owner->__selected = TRUE;
+	return TRUE;
+}
+
+BOOL pifSpiDevice_SetClock(PifSpiDevice *p_owner, uint32_t hz)
+{
+	if (!p_owner) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	p_owner->_hz = hz;
+	// On the bus at once when there is nothing on it to cut in two, and otherwise at the next chip select.
+	if (p_owner->_p_port->__use_device == p_owner && !p_owner->__selected) _setup(p_owner);
+	return TRUE;
+}
+
+BOOL pifSpiDevice_SetMode(PifSpiDevice *p_owner, uint8_t mode)
+{
+	if (!p_owner || mode > 3) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	p_owner->_mode = mode;
+	// Reaches the bus where the clock does, and on the same terms.
+	if (p_owner->_p_port->__use_device == p_owner && !p_owner->__selected) _setup(p_owner);
+	return TRUE;
+}
+
+/**
+ * @fn _regSize
+ * @brief Whether a transfer of one chip select is one a device of SDT_REG will take.
+ *
+ * One chip select cannot be split, so what max_transfer_size allows is a limit here and not a piece size.
+ */
+static BOOL _regSize(PifSpiRegDevice *p_reg, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+	if (!size || (!p_write && !p_read)) return FALSE;
+	return !p_reg->reg.max_transfer_size || size <= p_reg->reg.max_transfer_size;
+}
+
+BOOL pifSpiDevice_Transfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+	PifSpiRegDevice *p_reg;
+	BOOL ok;
+
+	if (!p_owner) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	// A device that frames its own conversations: the bytes go where its chip select already is, and it has
+	// to be holding the port for that to mean anything.
+	if (p_owner->_type == SDT_BUS) {
+		if (p_owner->_p_port->__use_device != p_owner) {
+			p_owner->_p_port->error_count++;
+			pif_error = E_INVALID_STATE;
+			return FALSE;
+		}
+		return _transfer(p_owner, p_write, p_read, size);
+	}
+
+	// A device that speaks in registers: one chip select of its own, with no internal address before the
+	// bytes. A read or write at an internal address comes through the pifDeviceReg_ functions instead.
+	p_reg = (PifSpiRegDevice *)p_owner;
+	if (!p_owner->_p_port || !_regSize(p_reg, p_write, p_read, size)) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	if (!_takeReg(p_owner)) return FALSE;
+
+	if (!pifSpiDevice_Select(p_owner, TRUE)) {
+		pifSpiDevice_Give(p_owner);
+		return FALSE;
+	}
+	ok = _transfer(p_owner, p_write, p_read, size);
+	pifSpiDevice_Give(p_owner);
+	return ok;
+}
+
+BOOL pifSpiDevice_StartTransfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+	PifSpiRegDevice *p_reg;
+
+	if (!p_owner || !size || (!p_write && !p_read)) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	if (p_owner->_type == SDT_BUS) {
+		if (p_owner->_p_port->__use_device != p_owner || _getTransfer(p_owner) == STS_RUN) {
+			p_owner->_p_port->error_count++;
+			pif_error = E_INVALID_STATE;
+			return FALSE;
+		}
+		return _startTransfer(p_owner, p_write, p_read, size);
+	}
+
+	// As pifSpiDevice_Transfer() does it for this kind, except that the chip select stays low and the port
+	// stays held until pifDeviceReg_CheckTransfer() reports the transfer over.
+	p_reg = (PifSpiRegDevice *)p_owner;
+	if (!p_owner->_p_port || !_regSize(p_reg, p_write, p_read, size)) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	if (!_takeReg(p_owner)) return FALSE;
+
+	p_reg->reg.__start_time1ms = pif_cumulative_timer1ms;
+	if (!pifSpiDevice_Select(p_owner, TRUE)) {
+		_failReg(p_owner);
+		return FALSE;
+	}
+	if (!_startTransfer(p_owner, p_write, p_read, size)) {
+		_failReg(p_owner);
 		return FALSE;
 	}
 	return TRUE;
 }
 
-void pifSpiPort_sigEndTransfer(PifSpiPort* p_owner, BOOL result)
+PifSpiTransferState pifSpiDevice_CheckTransfer(PifSpiDevice *p_owner)
 {
-	PifSpiDevice* p_device = (PifSpiDevice*)p_owner->__use_device;
+	PifSpiTransferState state;
 
-	// Only a transfer still running is ended, so a second signal for one does not overwrite how
-	// it ended.
-	if (!p_device || p_device->parent._state != DRS_RUN) return;
+	// A device of SDT_REG keeps its transfer in its register access, and that is where it is asked about:
+	// pifDeviceReg_CheckTransfer() reports it, and gives the port back and counts an error with it.
+	if (!p_owner || p_owner->_type != SDT_BUS) {
+		pif_error = E_INVALID_PARAM;
+		return STS_IDLE;
+	}
 
-	p_device->parent._state = result ? DRS_COMPLETE : DRS_ERROR;
+	_pollBusy(p_owner);
+	state = _getTransfer(p_owner);
+	// Reported once: the next call finds nothing started.
+	if (state == STS_COMPLETE || state == STS_ERROR) _setTransfer(p_owner, STS_IDLE);
+	return state;
+}
+
+void pifSpiPort_sigEndTransfer(PifSpiPort *p_owner, BOOL result)
+{
+	PifSpiDevice *p_device = (PifSpiDevice *)p_owner->__use_device;
+
+	if (!p_device || _getTransfer(p_device) != STS_RUN) return;
+
+	_setTransfer(p_device, result ? STS_COMPLETE : STS_ERROR);
+}
+
+BOOL pifSpiPort_IsHeld(PifSpiPort *p_owner)
+{
+	return p_owner && p_owner->__use_device != NULL;
 }

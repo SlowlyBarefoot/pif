@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The NMEA 0183 parser of pif_gps, and pif_gps_nmea over an in-memory wire. The UART tasks are not run:
 // a sentence is put on the wire and the parser the receiver attached to its UART is called directly.
+#include "communication/pif_uart.h"
 #include "core/pif_task_manager.h"
 #include "gps/pif_gps_nmea.h"
 

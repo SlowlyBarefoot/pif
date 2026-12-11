@@ -10,10 +10,27 @@
  * mode starts, except for CMD0 and CMD8, which need a valid one. Nothing checks the CRC of the data either,
  * which is what SPI mode gives up next to SD mode (pif_sd_sdio).
  *
- * The card needs its chip select held low across a whole command, its answer and its data, which a PifSpiPort
- * transfer does not do. So the port gives three actions instead: act_select drives the chip select, act_transfer
- * moves bytes with the chip select left as it is, and act_set_clock, optional, switches between the start-up
- * clock (400kHz at most) and the full one (25MHz at most).
+ * ---- the bus underneath ----
+ *
+ * The wires are a PifSpiDevice on a PifSpiPort (pif_spi); this module holds no actions of its own. The card
+ * needs its chip select low across a whole command, its answer and its data, and needs bytes clocked with
+ * nothing selected at all to wake up, so every operation takes the port with pifSpiDevice_Take() and gives it
+ * back with pifSpiDevice_Give() when it is done. Anything else on the same bus is refused meanwhile with
+ * E_INVALID_STATE rather than cutting in, and a card that cannot have the port at that moment answers the
+ * same way.
+ *
+ * The clock is two public values: start_hz while the card comes up, hz once it is running. The module writes
+ * them into the device at the two moments they change, and the port makes what it can of them.
+ *
+ * ---- writing without waiting ----
+ *
+ * pifSd_StartWrite() is one CMD24 and its sector, and then the chip select is let go without waiting, so the
+ * card stores the sector while the bus is free for anything else wired to it. pifSd_IsBusy() is one 0xFF with
+ * the chip select low, which the card holds down until it is done. CMD25 is not used by either. Its stop token
+ * has to follow its blocks with nothing of another device in between, and a card is nowhere promised to hold a
+ * multiple block write open across a chip select that went high, so there would be no safe place to leave off.
+ * A card takes the run of blocks of one CMD25 faster than the same sectors one CMD24 at a time, which is what
+ * pifSd_Write() is still there for.
  *
  * A client uses the card through &sd_spi.parent with the pifSd_ functions, which say what the timing costs are.
  */
@@ -21,23 +38,16 @@
 #define PIF_SD_SPI_H
 
 
+#include "communication/pif_spi.h"
 #include "storage/pif_sd.h"
+
+
+#define PIF_SD_SPI_START_HZ		400000UL	///< Clock a card is started at, at most by the specification
+#define PIF_SD_SPI_HZ			25000000UL	///< Clock a card runs at, at most in SPI mode
 
 
 struct StPifSdSpi;
 typedef struct StPifSdSpi PifSdSpi;
-
-/** @brief Drives the chip select: TRUE pulls it low. */
-typedef void (*PifActSdSpiSelect)(PifSdSpi *p_owner, BOOL select);
-
-/**
- * @brief Moves size bytes in full duplex with the chip select left as it is. p_write NULL sends 0xFF bytes;
- *        p_read NULL drops what comes in.
- */
-typedef void (*PifActSdSpiTransfer)(PifSdSpi *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size);
-
-/** @brief Sets the SPI clock: FALSE 400kHz at most (start-up), TRUE the full clock (25MHz at most). */
-typedef void (*PifActSdSpiSetClock)(PifSdSpi *p_owner, BOOL fast);
 
 /**
  * @class StPifSdSpi
@@ -47,11 +57,14 @@ struct StPifSdSpi
 {
 	// Public Member Variable
 	PifSd parent;					///< Card as its clients see it. Must stay the first member.
+	/// Clock while the card starts, PIF_SD_SPI_START_HZ by default. The specification allows no more.
+	uint32_t start_hz;
+	/// Clock once the card is up, PIF_SD_SPI_HZ by default. Lower it for a board whose wiring will not carry
+	/// it; a port that cannot make it goes as close below as it can anyway.
+	uint32_t hz;
 
-	// Private Action Function
-	PifActSdSpiSelect __act_select;
-	PifActSdSpiTransfer __act_transfer;
-	PifActSdSpiSetClock __act_set_clock;
+	// Private Member Variable
+	PifSpiDevice *__p_device;
 };
 
 
@@ -60,16 +73,28 @@ extern "C" {
 #endif
 
 /**
- * @brief Sets the instance up. No card access yet: pifSd_Start() on &p_owner->parent does that.
+ * @brief Adds the card to its SPI port and sets the instance up. No card access yet: pifSd_Start() on
+ *        &p_owner->parent does that.
+ * @details The chip select is the card's from here until Clear(). Both clocks are this module's -- start_hz
+ *          while the card comes up, hz once it is running -- so none is asked of the caller; lower hz
+ *          afterwards for a board whose wiring will not carry 25MHz.
  * @param p_owner Pointer to the instance.
  * @param id Object id, or `PIF_ID_AUTO` to allocate automatically.
- * @param act_select Drives the chip select.
- * @param act_transfer Moves bytes.
- * @param act_set_clock Sets the clock, or NULL when the port keeps it at 400kHz or below all the time.
- * @return `TRUE` on success, otherwise `FALSE` with pif_error set to E_INVALID_PARAM.
+ * @param p_port Port the card is on. It must have room for one more device.
+ * @param p_context What the port's actions tell the card by: its chip select pin, mostly.
+ * @return `TRUE` on success, otherwise `FALSE` with pif_error set.
  */
-BOOL pifSdSpi_Init(PifSdSpi *p_owner, PifId id, PifActSdSpiSelect act_select, PifActSdSpiTransfer act_transfer,
-		PifActSdSpiSetClock act_set_clock);
+BOOL pifSdSpi_Init(PifSdSpi *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context);
+
+/**
+ * @brief Takes the card off its port.
+ * @details Call it after pifSd_Stop(), with nothing of the card running: a device that holds the port is not
+ *          removed, and the instance keeps it then.
+ * @param p_owner Pointer to the instance.
+ * @return `TRUE` when the device was given back, otherwise `FALSE` with pif_error set to `E_INVALID_STATE`
+ *         while it still holds the port.
+ */
+BOOL pifSdSpi_Clear(PifSdSpi *p_owner);
 
 #ifdef __cplusplus
 }

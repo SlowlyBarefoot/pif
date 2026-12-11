@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+#include "core/pif_ascii.h"
 #include "core/pif_log.h"
 #include "communication/pif_uart.h"
 

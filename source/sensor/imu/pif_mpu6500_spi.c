@@ -2,18 +2,33 @@
 #include "core/pif_log.h"
 #include "sensor/imu/pif_mpu6500_spi.h"
 
+#include <string.h>
 
-BOOL pifMpu6500Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
+
+/// All the chip takes while its configuration registers are read or written, which is what a probe and the
+/// whole of initialization do.
+#define MPU6500_SPI_INIT_HZ	1000000
+/// What it takes once it is up, for the sensor and interrupt registers the driver reads from then on.
+#define MPU6500_SPI_HZ		20000000
+
+/// The chip tells a read from a write by bit 7 of the register address, as every MEMS sensor with a 7-bit
+/// address does. It is the chip's own, so it is set here and not left to the board.
+#define MPU6500_READ_BIT	0x80
+
+
+BOOL pifMpu6500Spi_Detect(PifSpiPort *p_port, PifContext *p_context)
 {
-#ifndef PIF_NO_LOG	
+#ifndef PIF_NO_LOG
 	const char ident[] = "MPU6500 Ident: ";
-#endif	
+#endif
 	uint8_t data;
-	PifSpiDevice* p_device;
+	PifSpiRegDevice *p_reg;
 
-    p_device = pifSpiPort_TemporaryDevice(p_spi, p_context);
+	p_reg = pifSpiDevice_Reg(pifSpiPort_TemporaryDevice(p_port, MPU6500_SPI_INIT_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
+	p_reg->iaddr_read_bit = MPU6500_READ_BIT;
 
-	if (!pifDeviceReg_ReadRegByte((PifDeviceReg *)p_device, MPU6500_REG_WHO_AM_I, &data)) return FALSE;
+	if (!pifDeviceReg_ReadRegByte(&p_reg->reg, MPU6500_REG_WHO_AM_I, &data)) return FALSE;
 	if (data != MPU6500_WHO_AM_I_CONST) return FALSE;
 #ifndef PIF_NO_LOG
 	pifLog_Printf(LT_INFO, "%s%Xh", ident, data);
@@ -21,20 +36,22 @@ BOOL pifMpu6500Spi_Detect(PifSpiPort *p_spi, PifContext *p_context)
 	return TRUE;
 }
 
-BOOL pifMpu6500Spi_Init(PifMpu6500 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, PifImuSensor *p_imu_sensor)
+BOOL pifMpu6500Spi_Init(PifMpu6500 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context,
+		PifImuSensor *p_imu_sensor)
 {
-	PifSpiDevice *p_device;
+	PifSpiRegDevice *p_reg;
 
-	if (!p_owner || !p_spi || !p_imu_sensor) {
+	if (!p_owner || !p_port || !p_imu_sensor) {
 		pif_error = E_INVALID_PARAM;
-    	return FALSE;
+		return FALSE;
 	}
 
 	memset(p_owner, 0, sizeof(PifMpu6500));
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, MPU6500_SPI_INIT_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
+	p_reg->iaddr_read_bit = MPU6500_READ_BIT;
 
-    p_device = pifSpiPort_AddDevice(p_spi, PIF_ID_AUTO, p_context);
-    if (!p_device) return FALSE;
-    p_owner->_p_device = &p_device->parent;
+	p_owner->_p_device = &p_reg->reg;
 
 	// On SPI the datasheet asks for SIGNAL_PATH_RESET after DEVICE_RESET, each followed by 100ms.
 	// Initialization runs before there is anything to schedule, so the waits hold the CPU and
@@ -51,19 +68,22 @@ BOOL pifMpu6500Spi_Init(PifMpu6500 *p_owner, PifId id, PifSpiPort *p_spi, PifCon
 	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MPU6500_REG_USER_CTRL, MPU6500_I2C_IF_DIS(1))) goto fail;
 
 	if (!pifMpu6500_Config(p_owner, id, p_imu_sensor)) goto fail;
-    return TRUE;
+
+	// Configuration is over, so the slow clock the registers needed can give way to the fast one the
+	// sensor registers are read at.
+	pifSpiDevice_SetClock(&p_reg->parent, MPU6500_SPI_HZ);
+	return TRUE;
 
 fail:
 	pifMpu6500Spi_Clear(p_owner);
 	return FALSE;
 }
 
-void pifMpu6500Spi_Clear(PifMpu6500* p_owner)
+BOOL pifMpu6500Spi_Clear(PifMpu6500 *p_owner)
 {
-    if (p_owner->_p_device) {
-		PifSpiDevice *p_device = (PifSpiDevice *)p_owner->_p_device;
+	PifSpiDevice *p_device = p_owner->_p_device ? (PifSpiDevice *)p_owner->_p_device->_p_context : NULL;
 
-		pifSpiPort_RemoveDevice(p_device->_p_port, p_device);
-    	p_owner->_p_device = NULL;
-    }
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+	p_owner->_p_device = NULL;
+	return TRUE;
 }

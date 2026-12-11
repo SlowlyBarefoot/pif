@@ -26,7 +26,7 @@ static BOOL _startTransfer(PifDeviceStreamProtocol *p_protocol, PifDeviceStream 
 	memset(p_owner->__p_out + sent, p_owner->__idle_byte, size - sent);
 
 	// Bytes that could not go out stay for the next poll.
-	if (!pifSpiDevice_StartTransfer((PifSpiDevice *)p_device, p_owner->__p_out, p_stream->__p_rx, size)) return FALSE;
+	if (!pifSpiDevice_StartTransfer((PifSpiDevice *)p_device->_p_context, p_owner->__p_out, p_stream->__p_rx, size)) return FALSE;
 	p_owner->__sent = sent;
 	p_owner->__size = size;
 	return TRUE;
@@ -80,8 +80,9 @@ static BOOL _initProtocol(PifSpiFdProtocol *p_owner, uint16_t transfer_size)
 }
 
 
-BOOL pifSpiFdStream_Init(PifSpiFdStream *p_owner, PifId id, PifSpiPort *p_port, uint16_t transfer_size,
-		uint16_t rx_size, uint16_t tx_size, uint16_t period1ms)
+BOOL pifSpiFdStream_Init(PifSpiFdStream *p_owner, PifId id, PifSpiPort *p_port, uint32_t hz,
+		PifContext *p_context, uint16_t transfer_size, uint16_t rx_size, uint16_t tx_size,
+		uint16_t period1ms)
 {
 	if (!p_owner || !p_port || !transfer_size) {
 		pif_error = E_INVALID_PARAM;
@@ -92,15 +93,18 @@ BOOL pifSpiFdStream_Init(PifSpiFdStream *p_owner, PifId id, PifSpiPort *p_port, 
 
 	if (!_initProtocol(&p_owner->__protocol, transfer_size)) return FALSE;
 
-	p_owner->_p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, NULL);
+	// A stream has no internal address at all, so iaddr_read_bit says nothing and stays 0.
+	p_owner->_p_device = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, hz, SDT_REG, p_context));
 	if (!p_owner->_p_device) goto fail;
 
-	if (!pifDeviceStream_Init(&p_owner->stream, id, &p_owner->_p_device->parent, &p_owner->__protocol.parent, rx_size,
-			tx_size, period1ms, "SpiFd")) goto fail;
+	if (!pifDeviceStream_Init(&p_owner->stream, id, &p_owner->_p_device->reg,
+			&p_owner->__protocol.parent, rx_size, tx_size, period1ms, "SpiFd")) goto fail;
 	return TRUE;
 
 fail:
-	if (p_owner->_p_device) pifSpiPort_RemoveDevice(p_port, p_owner->_p_device);
+	if (p_owner->_p_device) {
+		pifSpiPort_RemoveDevice(p_owner->_p_device->parent._p_port, &p_owner->_p_device->parent);
+	}
 	free(p_owner->__protocol.__p_out);
 	memset(p_owner, 0, sizeof(PifSpiFdStream));
 	return FALSE;
@@ -111,12 +115,16 @@ void pifSpiFdStream_SetIdleByte(PifSpiFdStream *p_owner, uint8_t idle_byte)
 	p_owner->__protocol.__idle_byte = idle_byte;
 }
 
-void pifSpiFdStream_Clear(PifSpiFdStream *p_owner)
+BOOL pifSpiFdStream_Clear(PifSpiFdStream *p_owner)
 {
-	if (!p_owner->_p_device) return;
+	BOOL ok;
 
+	if (!p_owner->_p_device) return TRUE;
+
+	// This waits out a transfer of the stream, so the port is free by the time the device is taken off.
 	pifDeviceStream_Clear(&p_owner->stream);
-	pifSpiPort_RemoveDevice(p_owner->_p_device->_p_port, p_owner->_p_device);
+	ok = pifSpiPort_RemoveDevice(p_owner->_p_device->parent._p_port, &p_owner->_p_device->parent);
 	free(p_owner->__protocol.__p_out);
 	memset(p_owner, 0, sizeof(PifSpiFdStream));
+	return ok;
 }

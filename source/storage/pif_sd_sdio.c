@@ -14,6 +14,10 @@
 
 #define BUS_WIDTH_4			2				///< Argument of ACMD6 for four lines
 
+#define STATE_POS			9				///< Where CURRENT_STATE sits in a card status
+#define STATE_MASK			0x0F
+#define STATE_TRAN			4				///< CURRENT_STATE of a card that is free to move data
+
 
 static BOOL _cmd(PifSdSdio *p_owner, uint8_t cmd, uint32_t arg, PifSdioResp resp, uint32_t *p_resp)
 {
@@ -209,7 +213,8 @@ static BOOL _read(PifSd *p_sd, uint32_t sector, uint8_t *p_data, uint32_t count)
 	return pifSd_Fail(p_sd, PIF_SDS_READ, status, error);
 }
 
-static BOOL _write(PifSd *p_sd, uint32_t sector, const uint8_t *p_data, uint32_t count)
+/// Hands the sectors to the port, and says what went wrong when it would not take them.
+static BOOL _sendSectors(PifSd *p_sd, uint32_t sector, const uint8_t *p_data, uint32_t count)
 {
 	PifSdSdio *p_owner = (PifSdSdio *)p_sd;
 	PifError error;
@@ -222,7 +227,78 @@ static BOOL _write(PifSd *p_sd, uint32_t sector, const uint8_t *p_data, uint32_t
 	return pifSd_Fail(p_sd, PIF_SDS_WRITE, status, error);
 }
 
-static const PifSdOps c_ops = { _start, _read, _write };
+/**
+ * @fn _isBusy
+ * @brief CMD13, and the CURRENT_STATE of the answer it brings back.
+ *
+ * A card storing a sector sits in the programming state and goes back to the transfer state when it is done.
+ * This is the loop the end of a write is: one turn of it, so that a caller can go away and come back rather
+ * than stand here. It is one command and its 48-bit answer, a few microseconds at the full clock, and it
+ * does not touch the data path.
+ *
+ * The error bits of a card status are taken as a failure of this call rather than passed over. They are
+ * cleared by being read, so a call that let them go by would be the only place they were ever seen.
+ */
+static BOOL _isBusy(PifSd *p_sd, BOOL *p_busy)
+{
+	PifSdSdio *p_owner = (PifSdSdio *)p_sd;
+	uint32_t status;
+
+	if (!_cmdR1(p_owner, 13, (uint32_t)p_sd->_rca << 16, PIF_SDIO_RESP_R1, &status)) return FALSE;
+	*p_busy = ((status >> STATE_POS) & STATE_MASK) != STATE_TRAN;
+	return TRUE;
+}
+
+/**
+ * @fn _write
+ * @brief Writes sectors and comes back when the card has stored them.
+ *
+ * Where the port waits for the card itself there is nothing left to do. Where it does not -- write_no_wait --
+ * the card is still storing the last sector when act_write comes back, and the wait is done here instead,
+ * with CMD13. That is the one thing pifSd_Write() promises over pifSd_StartWrite().
+ */
+static BOOL _write(PifSd *p_sd, uint32_t sector, const uint8_t *p_data, uint32_t count)
+{
+	PifSdSdio *p_owner = (PifSdSdio *)p_sd;
+	uint32_t start;
+	BOOL busy;
+
+	if (!_sendSectors(p_sd, sector, p_data, count)) return FALSE;
+	if (!p_owner->write_no_wait) return TRUE;
+
+	start = pif_cumulative_timer1ms;
+	for (;;) {
+		if (!_isBusy(p_sd, &busy)) return pifSd_Fail(p_sd, PIF_SDS_WRITE, _status(p_owner), pif_error);
+		if (!busy) return TRUE;
+		if (PIF_CHECK_ELAPSE_TIME_1MS(start, p_sd->write_timeout))
+			return pifSd_Fail(p_sd, PIF_SDS_WRITE, 0, E_TIMEOUT);
+	}
+}
+
+/**
+ * @fn _startWrite
+ * @brief One sector handed to the port, which leaves the card storing it.
+ *
+ * Only a port that says its act_write comes back early can do this: one that waits inside act_write would
+ * hold the CPU for exactly what this call is there to avoid, so it answers E_CANNOT_USE rather than pretend.
+ *
+ * The card is asked before the sector goes out, not waited for, which is what pif_sd_spi does as well. A
+ * card still storing one from before refuses the start, and the caller comes back on a later round.
+ */
+static BOOL _startWrite(PifSd *p_sd, uint32_t sector, const uint8_t *p_data)
+{
+	PifSdSdio *p_owner = (PifSdSdio *)p_sd;
+	BOOL busy;
+
+	if (!p_owner->write_no_wait) {
+		pif_error = E_CANNOT_USE;
+		return FALSE;
+	}
+	if (!_isBusy(p_sd, &busy)) return FALSE;
+	if (busy) return pifSd_Fail(p_sd, PIF_SDS_WRITE, 0, E_INVALID_STATE);
+	return _sendSectors(p_sd, sector, p_data, 1);
+}
+static const PifSdOps c_ops = { _start, _read, _write, _startWrite, _isBusy };
 
 BOOL pifSdSdio_Init(PifSdSdio *p_owner, PifId id, PifActSdioCommand act_command, PifActSdioRead act_read,
 		PifActSdioWrite act_write, PifActSdioSetBus act_set_bus)

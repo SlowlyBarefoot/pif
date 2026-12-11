@@ -219,7 +219,8 @@ static BOOL _cardWrite(PifSd *p_owner, uint32_t sector, const uint8_t *p_data, u
     return FALSE;
 }
 
-static const PifSdOps kCardOps = { _cardStart, _cardRead, _cardWrite };
+// No operations that leave the CPU alone: pif_fat_locate reads with pifSd_Read().
+static const PifSdOps kCardOps = { _cardStart, _cardRead, _cardWrite, NULL, NULL };
 
 // A FAT32 card of about 258MB: 65600 clusters of 4KB, which is just over the 65525 that make it a FAT32.
 static void _fat32(void)

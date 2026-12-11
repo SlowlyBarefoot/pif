@@ -57,8 +57,7 @@
 #define PIF_COLLECT_SIGNAL_H
 
 
-#include "core/pif_ring_buffer.h"
-#include "core/pif_task_manager.h"
+#include "core/pif.h"
 #ifdef PIF_USE_TAG
 	// The tag sets are of pif-pro (monitor/pif_tag.h), whose backends write them: here a channel only holds one
 	// and passes the values on, so the type need not be known.

@@ -35,6 +35,7 @@ typedef struct
 static BOOL s_failed;
 
 static PifSpiPort s_port;
+static PifSpiDevice *s_p_other;
 static PifSpiFdStream s_fd;
 static Client s_client;
 
@@ -57,7 +58,7 @@ static uint32_t _timer1us(void)
     return (uint32_t)clock() * (1000000 / CLOCKS_PER_SEC);
 }
 
-static void _exchange(uint8_t *p_write, uint8_t *p_read, size_t size)
+static void _exchange(const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
     size_t i;
 
@@ -69,13 +70,23 @@ static void _exchange(uint8_t *p_write, uint8_t *p_read, size_t size)
     if (size > s_largest_transfer) s_largest_transfer = size;
 }
 
-static void _actTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_read, size_t size)
+static void _actSelect(PifSpiDevice *p_owner, BOOL select)
 {
-    _exchange(p_write, p_read, size);
+    // The frame of this device is one transfer, so its chip select says nothing the test needs.
+    (void)p_owner;
+    (void)select;
 }
 
-static BOOL _actStartTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_read, size_t size)
+static BOOL _actTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
+    (void)p_owner;
+    _exchange(p_write, p_read, size);
+    return TRUE;
+}
+
+static BOOL _actStartTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
+{
+    (void)p_owner;
     if (s_fail_start) {
         s_fail_start = FALSE;
         return FALSE;
@@ -165,6 +176,19 @@ static void _clearAll(void)
     pifSpiPort_Clear(&s_port);
 }
 
+// The bus, with the chip select of the stream and one more beside it.
+static BOOL _busSetUp(BOOL background)
+{
+    pifSpiPort_Clear(&s_port);
+    if (!pifSpiPort_Init(&s_port, PIF_ID_AUTO, 2)) return FALSE;
+    s_port.act_select = _actSelect;
+    s_port.act_transfer = _actTransfer;
+    if (background) s_port.act_start_transfer = _actStartTransfer;
+    // One slot is left free: the stream adds the device of its own chip select itself.
+    s_p_other = pifSpiPort_AddDevice(&s_port, PIF_ID_AUTO, 0, SDT_REG, NULL);
+    return s_p_other != NULL;
+}
+
 static BOOL _setUpSized(uint16_t rx_size, uint16_t tx_size, BOOL background, uint16_t transfer_size)
 {
     // A failed test returns before clearing, so free what it left behind. A transfer it left running ends
@@ -180,10 +204,9 @@ static BOOL _setUpSized(uint16_t rx_size, uint16_t tx_size, BOOL background, uin
     s_fail_start = FALSE;
     memset(&s_client, 0, sizeof(Client));
 
-    if (!pifSpiPort_Init(&s_port, PIF_ID_AUTO, 2)) return FALSE;
-    s_port.act_transfer = _actTransfer;
-    if (background) s_port.act_start_transfer = _actStartTransfer;
-    return pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, transfer_size, rx_size, tx_size, 100);
+    if (!_busSetUp(background)) return FALSE;
+    return pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, NULL, transfer_size, rx_size, tx_size,
+            100);
 }
 
 static BOOL _setUp(uint16_t rx_size, uint16_t tx_size, BOOL background)
@@ -270,13 +293,12 @@ static void _testBackground(void)
     uint8_t byte = 0;
 
     CHECK(_setUp(16, 16, TRUE));
-    p_other = pifSpiPort_AddDevice(&s_port, PIF_ID_AUTO, NULL);
-    CHECK(p_other);
+    p_other = s_p_other;
     _setDevice(s_data, 10);
     _attach(NULL, 0, TRUE);
 
     CHECK(_doTask(s_fd.stream._p_task) == RECHECK_PERIOD1US);
-    CHECK(s_fd.stream.__running && pifDeviceReg_IsBusy(&p_other->parent));
+    CHECK(s_fd.stream.__running && pifDeviceReg_IsBusy(&pifSpiDevice_Reg(p_other)->reg));
     CHECK(!pifSpiDevice_Transfer(p_other, &byte, NULL, 1) && pif_error == E_INVALID_STATE);
     // Until the port ends it, the task only looks at it again.
     CHECK(_doTask(s_fd.stream._p_task) == RECHECK_PERIOD1US && s_transfer_count == 1);
@@ -356,9 +378,8 @@ static void _testClearWhileRunning(void)
 
     pif_cumulative_timer1ms += 1000;
     pifSpiFdStream_Clear(&s_fd);
-    // The transfer is over, so the device could leave the port.
+    // The transfer is over, so the bus is free again.
     CHECK(!s_fd._p_device && !s_fd.stream._p_task && !s_fd.__protocol.__p_out && !s_port.__use_device);
-    CHECK(pifObjArray_Count(&s_port.__devices) == 0);
 }
 
 static void _testTransferSize(void)
@@ -376,26 +397,22 @@ static void _testTransferSize(void)
 static void _testInitErrors(void)
 {
     _clearAll();
-    CHECK(pifSpiPort_Init(&s_port, PIF_ID_AUTO, 1));
+    CHECK(_busSetUp(FALSE));
 
-    CHECK(!pifSpiFdStream_Init(NULL, PIF_ID_AUTO, &s_port, 16, 16, 16, 100) && pif_error == E_INVALID_PARAM);
-    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, NULL, 16, 16, 16, 100) && pif_error == E_INVALID_PARAM);
-    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, 16, 16, 100) && pif_error == E_INVALID_PARAM);
-    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 16, 0, 16, 100));
-    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 16, 16, 16, 0));
-    // A failed init leaves nothing behind, so the port still has room.
-    CHECK(pifObjArray_Count(&s_port.__devices) == 0 && !s_fd._p_device && !s_fd.__protocol.__p_out);
-
-    // A port without room for the device.
-    CHECK(pifSpiPort_AddDevice(&s_port, PIF_ID_AUTO, NULL));
-    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 16, 16, 16, 100));
+    CHECK(!pifSpiFdStream_Init(NULL, PIF_ID_AUTO, &s_port, 0, NULL, 16, 16, 16, 100)
+            && pif_error == E_INVALID_PARAM);
+    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, NULL, 0, NULL, 16, 16, 16, 100)
+            && pif_error == E_INVALID_PARAM);
+    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, NULL, 0, 16, 16, 100)
+            && pif_error == E_INVALID_PARAM);
+    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, NULL, 16, 0, 16, 100));
+    CHECK(!pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, NULL, 16, 16, 16, 0));
+    // A failed init leaves nothing behind, the device it added included.
     CHECK(!s_fd._p_device && !s_fd.__protocol.__p_out && !s_fd.stream._p_task);
 
     // What the stream puts together.
-    pifSpiPort_Clear(&s_port);
-    CHECK(pifSpiPort_Init(&s_port, PIF_ID_AUTO, 1));
-    CHECK(pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 16, 32, 16, 100));
-    CHECK(s_fd.stream._p_device == &s_fd._p_device->parent && s_fd.stream._p_protocol == &s_fd.__protocol.parent);
+    CHECK(pifSpiFdStream_Init(&s_fd, PIF_ID_AUTO, &s_port, 0, NULL, 16, 32, 16, 100));
+    CHECK(s_fd.stream._p_device == &s_fd._p_device->reg && s_fd.stream._p_protocol == &s_fd.__protocol.parent);
     CHECK(s_fd.__protocol.__out_size == 16 && s_fd.__protocol.__idle_byte == IDLE);
     pifSpiFdStream_SetIdleByte(&s_fd, 0x5A);
     CHECK(s_fd.__protocol.__idle_byte == 0x5A);

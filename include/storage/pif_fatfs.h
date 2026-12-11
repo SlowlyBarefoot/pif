@@ -30,6 +30,25 @@
  *   where a code page and Unicode agree. A name holding a byte above 0x7F reads back as its 8.3 alias, which
  *   only makes a listing less pretty. Define PIF_FATFS_NO_CONVERT to bring the tables of FatFs instead.
  */
+// ---- a write is finished early, never left half done ----
+//
+// disk_write() of a single sector comes back while the card is still storing it, so a task that writes one
+// sector at a time is never held through the hundred milliseconds and more a card takes now and then. What
+// makes that safe is that FatFs is told the write succeeded, and it did: the sector is in the card. f_write()
+// goes on exactly as it always has, and all that is left over is the card's own storing, which the next
+// command on the bus waits out by itself.
+//
+// Coming back with the write half done is the other thing, and that does not work. It is tempting -- f_write()
+// leaves what it did write in *bw, which looks like the makings of it -- but at a cluster boundary f_write()
+// moves FIL.clust on to the next cluster before it calls disk_write(), so a call that ends there leaves the
+// file pointing at a cluster the file pointer has not reached. The next call sees the file pointer still on
+// the boundary and follows the chain again, and the write lands a cluster further on every time, with what
+// was skipped left as it was. Nothing reports it: the file keeps the right size and reads back as holes.
+//
+// So, the two sides of it. A caller that must not be held asks the card with pifSd_IsBusy() before it starts
+// and gives the round up while the answer is TRUE, and what it writes then has to be one sector: a run of
+// them is handed to the card whole and waited out, as it was. f_sync() is where the last sector is waited
+// for, in CTRL_SYNC.
 #ifndef PIF_FATFS_H
 #define PIF_FATFS_H
 

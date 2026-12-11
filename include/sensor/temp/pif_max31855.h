@@ -60,7 +60,9 @@ struct StPifMax31855
 	PifSensor parent;
 
 	// Read-only Member Variable
-	PifDeviceReg *_p_device;		///< SPI device of the converter
+	/// The converter on its bus, which pifSpiPort_AddDevice() handed out: &_p_device->reg for the registers,
+	/// &_p_device->parent for the transfers that are one chip select of their own.
+	PifSpiRegDevice *_p_device;
     PifTask* _p_task;				///< Measurement task
 	double _internal;				///< Cold junction temperature of the last periodic measurement, in degree Celsius
 
@@ -85,20 +87,22 @@ extern "C" {
 #endif
 
 /**
- * @brief Adds the MAX31855 to the SPI port.
+ * @brief Sets up the MAX31855 on a register device of an SPI bus.
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
- * @param p_port SPI port the device is on.
- * @param p_context Context handed to the port functions of the device.
+ * @param p_port SPI port the converter is on. pifSpiPort_AddDevice() puts it there as an SDT_REG device.
  * @return TRUE on success, FALSE on failure.
  */
 BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context);
 
 /**
- * @brief Stops the measurement and removes the device from the port.
+ * @brief Takes the converter off its port and stops the measurement.
  * @param p_owner Pointer to the owner instance.
+ * @return `TRUE` when the device was given back, otherwise `FALSE` with pif_error set to
+ *         `E_INVALID_STATE` while a transfer of this device still holds the port. Nothing is torn down
+ *         then, so the call can be made again once the transfer is over.
  */
-void pifMax31855_Clear(PifMax31855* p_owner);
+BOOL pifMax31855_Clear(PifMax31855 *p_owner);
 
 /**
  * @brief Attaches a filter that every thermocouple measure goes through, such as a PifNfInt16Median. The cold

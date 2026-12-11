@@ -9,11 +9,11 @@
  *   pifDynNotch_Apply()   runs every sample: it filters the sample through the notches and
  *                         collects it for the analysis, averaging decimation samples into one.
  *   pifDynNotch_Update()  runs the analysis one step per call: the sliding DFT of the collected
- *                         samples in three parts, then the peak search, then the notch update.
- *                         Calling it once per sample keeps every call short as long as the
- *                         decimation is at least the 5 steps, which holds while max_hz is at most
- *                         sample rate / 10. Otherwise a step left over when the next analysis
- *                         sample arrives runs at once, in the same call.
+ *                         samples in one or more parts, then the peak search, then the notch
+ *                         update. The DFT is split into as many parts as the decimation leaves
+ *                         room for, so that the steps of one analysis fit in the calls between
+ *                         two analysis samples. A step left over when the next analysis sample
+ *                         arrives runs at once, in the same call.
  *
  * The analysis takes the Hann-windowed spectrum between min_hz and max_hz and its notch_count
  * strongest local maxima, and keeps those above threshold times the noise floor, the mean power of
@@ -36,6 +36,12 @@
 
 #ifndef PIF_DYN_NOTCH_MAX_NOTCHES
 #define PIF_DYN_NOTCH_MAX_NOTCHES	7	///< Most notches of one filter
+#endif
+
+/// Most parts the DFT update of one sample is split into. pifDynNotch_Init() uses fewer where
+/// the decimation leaves no room for them.
+#ifndef PIF_DYN_NOTCH_MAX_BATCHES
+#define PIF_DYN_NOTCH_MAX_BATCHES	8	///< Most parts of one DFT update
 #endif
 
 #define PIF_DYN_NOTCH_MAX_BINS		(PIF_DYN_NOTCH_SDFT_SIZE / 2 + 1)	///< Bins of the spectrum
@@ -87,7 +93,9 @@ typedef struct StPifDynNotch
 	float __pending;
 	BOOL __pending_ready;
 	uint8_t __step;
-	uint8_t __batch;
+	uint8_t __batch;			///< Part of the DFT update to run next
+	uint8_t __batches;			///< Parts the DFT update is split into
+	uint16_t __per_batch;		///< Bins of one part
 } PifDynNotch;
 
 
@@ -123,8 +131,9 @@ void pifDynNotch_SetPhase(PifDynNotch* p_owner, uint16_t phase);
 float pifDynNotch_Apply(PifDynNotch* p_owner, float input);
 
 /**
- * @brief Runs one step of the analysis. Call it once per sample, or at least once per decimation
- *        times the number of steps (5).
+ * @brief Runs one step of the analysis. Call it once per sample, next to pifDynNotch_Apply().
+ *        Called less often, the steps left over run together when the next analysis sample
+ *        arrives.
  * @param p_owner Pointer to the instance.
  */
 void pifDynNotch_Update(PifDynNotch* p_owner);

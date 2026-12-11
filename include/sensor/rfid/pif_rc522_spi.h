@@ -21,30 +21,35 @@ extern "C" {
 #endif
 
 /**
- * @brief Tells whether an MFRC522 answers on the port, by reading its version register through a
- *        temporary device. A board that is not there reads back all ones or all zeroes.
- * @param p_spi SPI port the device is on.
- * @param p_context Context handed to the port functions of the device.
- * @return TRUE when one answered, FALSE otherwise.
+ * @brief Tells whether an RC522 answers on a chip select, by reading its version register.
+ * @details Nothing is added to the port: the probe runs on a device of its own that is gone when it returns,
+ *          so a bus whose chip is something else is left as it was found.
+ * @param p_port Port the chip would be on.
+ * @param p_context What the port's actions tell the chip by: its chip select pin, mostly.
+ * @return TRUE when an RC522 answered, otherwise FALSE.
  */
-BOOL pifRc522Spi_Detect(PifSpiPort *p_spi, PifContext *p_context);
+BOOL pifRc522Spi_Detect(PifSpiPort *p_port, PifContext *p_context);
 
 /**
- * @brief Adds the MFRC522 to the SPI port and sets it up with pifRc522_Config().
+ * @brief Adds the chip to the port and sets the reader up on it.
  * @param p_owner Pointer to the owner instance.
  * @param id Instance ID, or PIF_ID_AUTO.
- * @param p_spi SPI port the device is on.
- * @param p_context Context handed to the port functions of the device.
- * @param name Name of the detect task. If NULL, "RC522" is used.
- * @return TRUE on success, FALSE on failure.
+ * @param p_port Port the chip is on. It must have room for one more device.
+ * @param p_context What the port's actions tell the chip by: its chip select pin, mostly.
+ * @param name Name the reader is logged under, or NULL.
+ * @return TRUE on success, otherwise FALSE with pif_error set.
  */
-BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_spi, PifContext *p_context, const char *name);
+BOOL pifRc522Spi_Init(PifRc522 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context,
+		const char *name);
 
 /**
- * @brief Removes the detect task and the device of the reader from the port.
+ * @brief Takes the chip off the port and detaches the reader from it.
  * @param p_owner Pointer to the owner instance.
+ * @return `TRUE` when the device was given back, otherwise `FALSE` with pif_error set to
+ *         `E_INVALID_STATE` while a transfer of this device still holds the port. Nothing is torn down
+ *         then, so the call can be made again once the transfer is over.
  */
-void pifRc522Spi_Clear(PifRc522 *p_owner);
+BOOL pifRc522Spi_Clear(PifRc522 *p_owner);
 
 #ifdef __cplusplus
 }

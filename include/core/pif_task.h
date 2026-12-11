@@ -55,6 +55,9 @@ typedef enum EnPifTaskMode
 	/// The period releases keep to a grid: a late release does not push the ones after it back, so
 	/// the task runs period apart on average, and one late by a whole period or more starts the
 	/// grid over from then. A TM_PERIOD task counts its next period from when it actually ran.
+	/// The priority holds only while every other task is shorter than the period: a run at least that long
+	/// is started whatever the time left before the release, and the release waits for all of it. Those
+	/// starts are counted as lapses in pifTaskManager_GetRealtimeStatistics().
 	/// Only with PIF_USE_TASK_REALTIME. Without it pifTaskManager_Add() refuses it with E_INVALID_PARAM.
 	TM_REALTIME			= 0x40
 } PifTaskMode;

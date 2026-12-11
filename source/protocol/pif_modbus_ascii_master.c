@@ -2,6 +2,7 @@
 #ifndef PIF_NO_LOG
 	#include "core/pif_log.h"
 #endif
+#include "core/pif_ascii.h"
 #include "core/pif_task_manager.h"
 #include "protocol/pif_modbus_ascii_master.h"
 

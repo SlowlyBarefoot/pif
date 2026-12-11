@@ -15,6 +15,13 @@
  * spoken to by from then on), CMD9 (capacity), CMD7 (select), ACMD6 (four lines) and CMD16 for a standard
  * capacity card. SDSC version 1 and 2 and SDHC/SDXC are taken; MMC is not.
  *
+ * pifSd_IsBusy() is CMD13 and nothing else, so every port has it without doing anything for it: the command
+ * engine is all it needs. pifSd_StartWrite() asks more. A sector goes out through act_write, so a port whose
+ * act_write waits for the card cannot hand one over and walk away; one that waits for the card before each
+ * transfer instead of after it can, and says so with write_no_wait. Then pifSd_Write() does the waiting here,
+ * with CMD13, and pifSd_StartWrite() leaves it to pifSd_IsBusy(). A port that does not set it loses nothing
+ * and answers E_CANNOT_USE.
+ *
  * A port built on a vendor driver that already does its own card identification, such as the HAL_SD of an
  * STM32, has two ways open: let that driver do everything and give its sector functions as act_read and
  * act_write, in which case act_command only has to carry the commands this module sends during the start-up; or
@@ -87,6 +94,12 @@ typedef BOOL (*PifActSdioRead)(PifSdSdio *p_owner, uint32_t sector, uint8_t *p_d
 
 /**
  * @brief Writes count sectors of 512 bytes, as PifActSdioRead() reads, and waits until the card has stored them.
+ *
+ * A port that would rather not wait for the card at the end sets write_no_wait and waits for it before each
+ * transfer instead, read and write alike, which is where a card still storing one has to be waited for in any
+ * case. Then this comes back with the last sector still being stored and the bus free; pifSd_Write() waits
+ * that out itself, and pifSd_StartWrite() becomes possible. Each sector of a run must still be waited for
+ * before the next goes out: only the last one is left with the card.
  * @param p_owner Pointer to the instance.
  * @param sector First sector, as PifActSdioRead() takes it.
  * @param p_data count * 512 bytes.
@@ -115,6 +128,7 @@ struct StPifSdSdio
 	PifSd parent;					///< Card as its clients see it. Must stay the first member.
 	uint32_t clock_hz;				///< Clock to ask for once the card is identified. PIF_SD_SDIO_FULL_CLOCK by default.
 	BOOL use_4bit;					///< Ask the card for four data lines. TRUE by default; FALSE leaves it on one, which is what a board that wired only DAT0 needs.
+	BOOL write_no_wait;				///< The port's act_write comes back while the card is still storing the last sector, having waited for the card before the transfer instead. FALSE by default, and then pifSd_StartWrite() answers E_CANNOT_USE. A port sets it after pifSdSdio_Init().
 
 	// Private Action Function
 	PifActSdioCommand __act_command;

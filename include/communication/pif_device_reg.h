@@ -60,7 +60,9 @@ struct StPifDeviceReg
 
 	// Read-only Member Variable
 	PifId _id;							///< Instance ID
-	PifContext *_p_context;				///< Context given to pifDeviceReg_Init()
+	/// Context given to pifDeviceReg_Init(), the bus driver's own: pif_i2c keeps what the application gave
+	/// the device, pif_spi the PifSpiDevice the access belongs to.
+	PifContext *_p_context;
 	volatile PifDeviceRegState _state;	///< Of the transfer that holds the port for this device.
 
 	// Private Member Variable
@@ -77,7 +79,8 @@ extern "C" {
  * @brief Sets up the device part of a bus device. A bus driver calls it when it adds a device.
  * @param p_owner Pointer to the device embedded in the bus device.
  * @param id Logical ID, or PIF_ID_AUTO.
- * @param p_context Context kept for the port.
+ * @param p_context Kept for the bus driver, whose own it is: pif_i2c keeps the board's handle there,
+ *        pif_spi the device the access speaks through.
  * @param p_ops Functions of the bus driver. They must stay valid while the device is used.
  */
 void pifDeviceReg_Init(PifDeviceReg *p_owner, PifId id, PifContext *p_context, const PifDeviceRegOps *p_ops);

@@ -28,6 +28,25 @@ static PifSd *_ready(BYTE pdrv)
 	return p_sd && p_sd->_type != PIF_SDT_NONE ? p_sd : NULL;
 }
 
+/**
+ * @fn _sync
+ * @brief Waits for the card to finish storing the sector disk_write() left with it.
+ *
+ * f_sync() promises that what is written has reached the media, and disk_write() no longer waits for that
+ * itself. This is the one place that waiting is still done, which a client pays once per f_sync() rather
+ * than on every sector. A bus module that cannot be asked has waited inside pifSd_Write() already.
+ */
+static DRESULT _sync(PifSd *p_sd)
+{
+	uint32_t start = pif_cumulative_timer1ms;
+	BOOL busy;
+
+	while (pifSd_IsBusy(p_sd, &busy) && busy) {
+		if (PIF_CHECK_ELAPSE_TIME_1MS(start, p_sd->write_timeout)) return RES_ERROR;
+	}
+	return RES_OK;
+}
+
 BOOL pifFatfs_AttachSd(uint8_t pdrv, PifSd *p_sd)
 {
 	if (pdrv >= PIF_FATFS_VOLUMES) {
@@ -77,6 +96,18 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, DWORD sector, UINT count)
 
 	if (pdrv >= PIF_FATFS_VOLUMES || !count) return RES_PARERR;
 	if (!p_sd) return RES_NOTRDY;
+	// One sector goes out and this comes back while the card is still storing it, so a task that writes a
+	// sector at a time is never held for the hundred milliseconds and more a card takes now and then.
+	//
+	// Nothing of FatFs is left half done by it, which is what makes this safe where returning early is not:
+	// the sector is in the card, this says so, and f_write() goes on exactly as it did. The waiting has only
+	// moved. Every access after this one waits for the card before its command, as it always did, so what is
+	// read back is what was written; pifSd_IsBusy() is how a caller finds the moment without waiting, and
+	// CTRL_SYNC below is where f_sync() waits the last sector out.
+	//
+	// A card that is still storing one refuses the start rather than wait, and then the write below waits for
+	// it as before. So does a run of sectors, and so does a bus module with no such path at all.
+	if (count == 1 && pifSd_StartWrite(p_sd, sector, buff)) return RES_OK;
 	return pifSd_Write(p_sd, sector, buff, count) ? RES_OK : RES_ERROR;
 }
 
@@ -87,7 +118,7 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
 	if (pdrv >= PIF_FATFS_VOLUMES) return RES_PARERR;
 	if (!p_sd) return RES_NOTRDY;
 	switch (cmd) {
-	case CTRL_SYNC:			return RES_OK;		// pifSd_Write() has finished storing when it returns
+	case CTRL_SYNC:			return _sync(p_sd);
 	case GET_SECTOR_COUNT:	*(DWORD *)buff = p_sd->_sectors; return RES_OK;
 	case GET_SECTOR_SIZE:	*(WORD *)buff = PIF_SD_SECTOR_SIZE; return RES_OK;
 	case GET_BLOCK_SIZE:	*(DWORD *)buff = 1; return RES_OK;		// erase block unknown

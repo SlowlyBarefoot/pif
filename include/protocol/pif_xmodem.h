@@ -12,6 +12,7 @@
 
 #include "communication/pif_transport.h"
 #include "communication/pif_uart.h"
+#include "core/pif_ascii.h"
 #include "core/pif_task_manager.h"
 
 

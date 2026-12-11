@@ -11,7 +11,6 @@
 
 
 #include "communication/pif_transport.h"
-#include "core/pif_ascii.h"
 #include "core/pif_ring_buffer.h"
 #include "core/pif_task_manager.h"
 #if defined(PIF_COLLECT_SIGNAL) && defined(PIF_COLLECT_SIGNAL_UART)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// An MFRC522 in memory behind a PifSpiPort, with up to two ISO/IEC 14443-3 Type A cards in its field.
+// An MFRC522 in memory on a PifSpiPort, with up to two ISO/IEC 14443-3 Type A cards in its field.
 // The chip part keeps the registers, the FIFO, the CRC_A unit, the interrupt request bits and the
 // error and collision registers, and runs the transceive and authenticate commands. The card part
 // answers REQA and WUPA, walks the bitwise anticollision loop of one or two cards, cascades a 7 byte
@@ -569,13 +569,20 @@ static void _emuWriteReg(uint8_t reg, uint8_t data)
  * The SPI frame of the chip: an address byte, then one byte a register access. A read sends the
  * address again for every byte it wants and the answers come one byte late.
  */
-static void _emuTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_read, size_t size)
+static void _emuSelect(PifSpiDevice *p_owner, BOOL select)
+{
+	// Every frame of this chip is one transfer, so there is nothing of one to keep for the next.
+	(void)p_owner;
+	(void)select;
+}
+
+static BOOL _emuTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
 	uint8_t reg;
 	size_t i;
 
 	(void)p_owner;
-	if (!p_write || !size) return;
+	if (!p_write || !size) return TRUE;
 
 	// The clock of pif only moves when something moves it, and every wait of the driver is on it.
 	// This is far above what one exchange with a card costs, so it never ends one early, but it does
@@ -584,7 +591,7 @@ static void _emuTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_rea
 
 	reg = (uint8_t)((p_write[0] >> 1) & 0x3F);
 	if (p_write[0] & 0x80) {
-		if (!p_read) return;
+		if (!p_read) return TRUE;
 		p_read[0] = 0;		// the byte clocked out while the address goes in is not data
 		for (i = 1; i < size; i++) p_read[i] = _emuReadReg(reg);
 	}
@@ -592,6 +599,7 @@ static void _emuTransfer(PifSpiDevice *p_owner, uint8_t *p_write, uint8_t *p_rea
 		for (i = 1; i < size; i++) _emuWriteReg(reg, p_write[i]);
 		if (p_read) memset(p_read, 0, size);
 	}
+	return TRUE;
 }
 
 static void _emuSetCard(int index, const uint8_t *p_uid, uint8_t uid_size, uint8_t sak)
@@ -637,6 +645,7 @@ static BOOL _emuInit(void)
 {
 	pifSpiPort_Clear(&s_emu_port);
 	if (!pifSpiPort_Init(&s_emu_port, PIF_ID_AUTO, 2)) return FALSE;
+	s_emu_port.act_select = _emuSelect;
 	s_emu_port.act_transfer = _emuTransfer;
 	s_emu_version = 0x92;
 	_emuResetChip();
@@ -644,6 +653,11 @@ static BOOL _emuInit(void)
 	s_emu_transceives = 0;
 	s_emu_resets = 0;
 	return TRUE;
+}
+
+static void _emuClear(void)
+{
+	pifSpiPort_Clear(&s_emu_port);
 }
 
 #endif  // RC522_EMU_H

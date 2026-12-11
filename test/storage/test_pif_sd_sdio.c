@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // pif_sd_sdio on an SD card in SD mode in memory: the start-up of each card type and the order it sends its
 // commands in, the address the card is given, the four-line bus and a card that will not take it, the clock the
-// bus is set to, reads and writes, and the failures: no card, a card that never powers up, bad requests.
+// bus is set to, reads and writes, the ask that does not wait for the card, and the failures: no card, a card that never powers up, bad requests.
 #include "storage/pif_sd_sdio.h"
 #include "sdio_emu.h"
 
@@ -220,6 +220,104 @@ static void testNoSetBus(void)
     CHECK(pifSd_Read(s_p, 0, s_buf, 1));
 }
 
+/**
+ * pifSd_IsBusy(). In SD mode it is CMD13 and the CURRENT_STATE of what comes back, which costs one command
+ * and its answer: no data path, and no waiting for the card. There is no pifSd_StartWrite() to go with it
+ * here, because act_write does not come back until the card has stored the sectors, so right after a write
+ * the card is free; what this catches is a card that went off programming on its own.
+ */
+static void testIsBusy(void)
+{
+    BOOL busy = TRUE;
+    int before;
+
+    CHECK(_setUp(EMU_SDHC));
+    CHECK(pifSd_Start(s_p));
+
+    // A card in the transfer state is free, and asking costs exactly one CMD13.
+    before = s_emu_cmd_count[13];
+    CHECK(pifSd_IsBusy(s_p, &busy) && !busy);
+    CHECK(s_emu_cmd_count[13] == before + 1);
+
+    // One that is storing something says so, and goes on saying it rather than being waited out.
+    s_emu_busy = 3;
+    CHECK(pifSd_IsBusy(s_p, &busy) && busy);
+    CHECK(pifSd_IsBusy(s_p, &busy) && busy);
+    CHECK(pifSd_IsBusy(s_p, &busy) && busy);
+    CHECK(pifSd_IsBusy(s_p, &busy) && !busy);
+
+    // pifSd_Write() leaves the card free, which is what its act_write waits for.
+    _fill(s_buf, PIF_SD_SECTOR_SIZE, 44);
+    CHECK(pifSd_Write(s_p, 7, s_buf, 1));
+    CHECK(pifSd_IsBusy(s_p, &busy) && !busy);
+
+    // A card that will not answer CMD13 is a failed ask, not an answer of "free".
+    s_emu_fail_status = TRUE;
+    busy = TRUE;
+    CHECK(!pifSd_IsBusy(s_p, &busy) && pif_error == E_TIMEOUT);
+    s_emu_fail_status = FALSE;
+
+    // Without a started card there is nothing to ask.
+    CHECK(_setUp(EMU_SDHC));
+    CHECK(!pifSd_IsBusy(s_p, &busy) && pif_error == E_INVALID_STATE);
+}
+/**
+ * pifSd_StartWrite() in SD mode. It rests on the port: only one that waits for the card before each transfer
+ * rather than after it can hand a sector over and come back, and write_no_wait is how it says so. Without
+ * that there is nothing to offer and the call says E_CANNOT_USE rather than quietly wait.
+ */
+static void testStartWrite(void)
+{
+    uint8_t expect[PIF_SD_SECTOR_SIZE];
+    BOOL busy = TRUE;
+    int rounds;
+
+    // A port that waits inside act_write, which is the default: the card is free when a write comes back,
+    // and there is no sector to leave with it.
+    CHECK(_setUp(EMU_SDHC));
+    CHECK(pifSd_Start(s_p));
+    _fill(expect, sizeof(expect), 66);
+    CHECK(pifSd_Write(s_p, 9, expect, 1));
+    CHECK(pifSd_IsBusy(s_p, &busy) && !busy);
+    CHECK(!pifSd_StartWrite(s_p, 10, expect) && pif_error == E_CANNOT_USE);
+
+    // A port that waits before the transfer instead. Its act_write leaves the card storing the last sector.
+    CHECK(_setUp(EMU_SDHC));
+    s_sd.write_no_wait = TRUE;
+    s_emu_busy_after = 3;
+    CHECK(pifSd_Start(s_p));
+
+    CHECK(pifSd_StartWrite(s_p, 11, expect));
+    CHECK(!memcmp(s_emu_media[11], expect, sizeof(expect)));
+    CHECK(pifSd_IsBusy(s_p, &busy) && busy);            // still storing it
+
+    // A second sector is refused while the first is being stored, rather than waited for.
+    CHECK(!pifSd_StartWrite(s_p, 12, expect));
+    CHECK(pif_error == E_INVALID_STATE && s_p->_fail_step == PIF_SDS_WRITE);
+    CHECK(s_emu_cmd_count[24] == 0 && s_emu_cmd_count[25] == 0);     // the emulator sends no command of its own
+
+    for (rounds = 0; rounds < 100; rounds++) {
+        CHECK(pifSd_IsBusy(s_p, &busy));
+        if (!busy) break;
+    }
+    CHECK(!busy && rounds < 100);
+    CHECK(pifSd_StartWrite(s_p, 12, expect));
+    CHECK(!memcmp(s_emu_media[12], expect, sizeof(expect)));
+
+    // pifSd_Write() still promises the card has stored them when it returns: the wait act_write gave up is
+    // done here instead, so it comes back with the card free.
+    _fill(expect, sizeof(expect), 77);
+    CHECK(pifSd_Write(s_p, 13, expect, 1));
+    CHECK(pifSd_IsBusy(s_p, &busy) && !busy);
+    CHECK(!memcmp(s_emu_media[13], expect, sizeof(expect)));
+
+    // And a card that never finishes storing ends that wait at write_timeout rather than standing in it.
+    s_p->write_timeout = 5;
+    s_emu_busy_after = 0x7FFFFFF;
+    CHECK(!pifSd_Write(s_p, 14, expect, 1));
+    CHECK(pif_error == E_TIMEOUT && s_p->_fail_step == PIF_SDS_WRITE);
+    s_emu_busy_after = 0;
+}
 typedef struct
 {
     const char *p_name;
@@ -237,6 +335,8 @@ static const TestCase s_tests[] = {
     { "card never powers up", testNeverReady },
     { "bad requests, failed transfers", testBadRequests },
     { "port without act_set_bus", testNoSetBus },
+    { "is the card still storing", testIsBusy },
+    { "a sector left with the card", testStartWrite },
 };
 
 static BOOL _portSetup(void)

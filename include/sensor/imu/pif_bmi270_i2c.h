@@ -7,6 +7,7 @@
 #define PIF_BMI270_I2C_H
 
 
+#include "communication/pif_i2c.h"
 #include "sensor/imu/pif_bmi270.h"
 
 

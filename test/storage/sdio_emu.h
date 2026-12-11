@@ -34,7 +34,8 @@ typedef enum
 	EMU_ST_READY,			// ACMD41 says it is powered up
 	EMU_ST_IDENT,			// CMD2 answered, waiting for CMD3
 	EMU_ST_STBY,			// it has an address
-	EMU_ST_TRAN				// CMD7 selected it: data may move
+	EMU_ST_TRAN				= 4,	// CMD7 selected it: data may move
+	EMU_ST_PRG				= 7	// storing a sector. s_emu_busy puts the card here, CMD13 alone sees it
 } EmuCardState;
 
 static EmuCardKind s_emu_kind = EMU_SDHC;
@@ -47,6 +48,8 @@ static BOOL s_emu_refuse_4bit;			// the card will not take ACMD6
 static BOOL s_emu_fail_read;
 static BOOL s_emu_fail_write;
 static BOOL s_emu_fail_status;			// CMD13 goes unanswered too
+static int s_emu_busy;					// CMD13 answers "programming" this many more times
+static int s_emu_busy_after;			// how long a write leaves the card storing, 0 for a port that waited itself
 static uint16_t s_emu_rca;
 static uint32_t s_emu_clock_hz;			// what act_set_bus was told last
 static uint8_t s_emu_width;
@@ -65,6 +68,8 @@ static void _emuReset(EmuCardKind kind)
 	s_emu_fail_read = FALSE;
 	s_emu_fail_write = FALSE;
 	s_emu_fail_status = FALSE;
+	s_emu_busy = 0;
+	s_emu_busy_after = 0;
 	s_emu_rca = 0;
 	s_emu_clock_hz = 0;
 	s_emu_width = 0;
@@ -202,6 +207,11 @@ static BOOL _emuCommand(PifSdSdio *p_owner, uint8_t cmd, uint32_t arg, PifSdioRe
 
 	case 13:
 		if (s_emu_fail_status) return _emuNoAnswer();
+		if (s_emu_busy > 0) {		// still storing what it was given last
+			s_emu_busy--;
+			p_resp[0] = EMU_STATUS_READY | ((uint32_t)EMU_ST_PRG << 9);
+			return TRUE;
+		}
 		p_resp[0] = _emuStatus();
 		return TRUE;
 
@@ -214,6 +224,7 @@ static BOOL _emuCommand(PifSdSdio *p_owner, uint8_t cmd, uint32_t arg, PifSdioRe
 static BOOL _emuRead(PifSdSdio *p_owner, uint32_t sector, uint8_t *p_data, uint32_t count)
 {
 	(void)p_owner;
+	s_emu_busy = 0;		// a port waits for the card before the transfer, which is where that wait belongs
 	if (s_emu_fail_read) {
 		pif_error = E_TIMEOUT;
 		return FALSE;
@@ -229,6 +240,7 @@ static BOOL _emuRead(PifSdSdio *p_owner, uint32_t sector, uint8_t *p_data, uint3
 static BOOL _emuWrite(PifSdSdio *p_owner, uint32_t sector, const uint8_t *p_data, uint32_t count)
 {
 	(void)p_owner;
+	s_emu_busy = 0;		// a port waits for the card before the transfer, which is where that wait belongs
 	if (s_emu_fail_write) {
 		pif_error = E_WRONG_DATA;
 		return FALSE;
@@ -238,6 +250,7 @@ static BOOL _emuWrite(PifSdSdio *p_owner, uint32_t sector, const uint8_t *p_data
 		return FALSE;
 	}
 	memcpy(s_emu_media[sector], p_data, count * PIF_SD_SECTOR_SIZE);
+	s_emu_busy = s_emu_busy_after;		// a port with write_no_wait leaves the card storing the last sector
 	return TRUE;
 }
 

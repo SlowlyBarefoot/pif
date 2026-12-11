@@ -11,6 +11,9 @@
 
 #include "display/osd/pif_max7456.h"
 
+
+#define MAX7456_SPI_HZ	10000000	///< Fastest the chip takes on SPI.
+
 #include <string.h>
 
 
@@ -43,7 +46,7 @@ static BOOL _waitClear(PifMax7456* p_owner, uint8_t reg, uint8_t mask, uint16_t 
 	uint8_t data;
 
 	while (TRUE) {
-		if (!pifDeviceReg_ReadRegByte(p_owner->_p_device, reg, &data)) return FALSE;
+		if (!pifDeviceReg_ReadRegByte(&p_owner->_p_device->reg, reg, &data)) return FALSE;
 		if (!(data & mask)) return TRUE;
 		if (PIF_CHECK_ELAPSE_TIME_1MS(start_time, timeout1ms)) {
 			pif_error = E_TIMEOUT;
@@ -69,10 +72,10 @@ static BOOL _writeShadowRam(PifMax7456* p_owner, uint8_t char_address, const uin
 {
 	uint8_t i;
 
-	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_CMAH, char_address)) return FALSE;
+	if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_CMAH, char_address)) return FALSE;
 	for (i = 0; i < MAX7456_CHAR_DATA_SIZE; i++) {
-		if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_CMAL, i)) return FALSE;
-		if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_CMDI, font_data[i])) return FALSE;
+		if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_CMAL, i)) return FALSE;
+		if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_CMDI, font_data[i])) return FALSE;
 	}
 	return TRUE;
 }
@@ -80,7 +83,7 @@ static BOOL _writeShadowRam(PifMax7456* p_owner, uint8_t char_address, const uin
 
 BOOL pifMax7456_Init(PifMax7456 *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context)
 {
-	PifSpiDevice* p_device;
+	PifSpiRegDevice *p_reg;
 
 	if (!p_owner || !p_port) {
 		pif_error = E_INVALID_PARAM;
@@ -90,9 +93,11 @@ BOOL pifMax7456_Init(PifMax7456 *p_owner, PifId id, PifSpiPort *p_port, PifConte
 	memset(p_owner, 0, sizeof(PifMax7456));
 	pifMax7456_InitBrightness(p_owner);
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
-	if (!p_device) return FALSE;
-	p_owner->_p_device = &p_device->parent;
+	// The chip carries the read bit in the register number itself -- a read register and a write register
+	// are two numbers -- so iaddr_read_bit stays 0.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, MAX7456_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
+	p_owner->_p_device = p_reg;
 
 	if (id == PIF_ID_AUTO) id = pif_id++;
 	p_owner->_id = id;
@@ -101,12 +106,10 @@ BOOL pifMax7456_Init(PifMax7456 *p_owner, PifId id, PifSpiPort *p_port, PifConte
 
 BOOL pifMax7456_Clear(PifMax7456* p_owner)
 {
-	if (p_owner->_p_device) {
-		PifSpiDevice* p_device = (PifSpiDevice*)p_owner->_p_device;
+	PifSpiDevice *p_device = p_owner->_p_device ? &p_owner->_p_device->parent : NULL;
 
-		if (!pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
-		p_owner->_p_device = NULL;
-	}
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+	p_owner->_p_device = NULL;
 	return TRUE;
 }
 
@@ -115,7 +118,7 @@ BOOL pifMax7456_Detect(PifMax7456* p_owner)
 	uint8_t data;
 
 	p_owner->detected = FALSE;
-	if (!pifDeviceReg_ReadRegByte(p_owner->_p_device, MAX7456_REG_R_OSDM, &data)) return FALSE;
+	if (!pifDeviceReg_ReadRegByte(&p_owner->_p_device->reg, MAX7456_REG_R_OSDM, &data)) return FALSE;
 	// Nothing on the bus reads as 0xFF or 0x00, so a chip that answers with the power-on value is one.
 	p_owner->detected = data == MAX7456_OSDM_POWER_ON;
 	return p_owner->detected;
@@ -123,7 +126,7 @@ BOOL pifMax7456_Detect(PifMax7456* p_owner)
 
 BOOL pifMax7456_Reset(PifMax7456* p_owner)
 {
-	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_VM0,
+	if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_VM0,
 			MAX7456_SOFTWARE_RESET_BIT(1))) return FALSE;
 
 	// The bit clears itself once the chip is through. Reads while it is resetting answer with it still set.
@@ -142,7 +145,7 @@ PifMax7456Video pifMax7456_VideoSignal(PifMax7456* p_owner)
 {
 	uint8_t data;
 
-	if (!pifDeviceReg_ReadRegByte(p_owner->_p_device, MAX7456_REG_R_STAT, &data)) return MAX7456_VIDEO_NONE;
+	if (!pifDeviceReg_ReadRegByte(&p_owner->_p_device->reg, MAX7456_REG_R_STAT, &data)) return MAX7456_VIDEO_NONE;
 	if (data & MAX7456_PAL_SIGNAL_DETECT_MASK) return MAX7456_VIDEO_PAL;
 	if (data & MAX7456_NTSC_SIGNAL_DETECT_MASK) return MAX7456_VIDEO_NTSC;
 	return MAX7456_VIDEO_NONE;
@@ -155,19 +158,19 @@ BOOL pifMax7456_Start(PifMax7456* p_owner, PifMax7456VideoStandardSelect standar
 	// show without a camera, and the video of the input through to the output.
 	p_owner->__vm0 = (uint8_t)standard | MAX7456_SYNC_SELECT_MODE_AUTO | MAX7456_VERT_SYNC_OSD_VSYNC |
 			MAX7456_ENABLE_DISP_OSD_IMAGE(1) | MAX7456_VIDEO_BUFFER_ENABLE;
-	return pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_VM0, p_owner->__vm0);
+	return pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_VM0, p_owner->__vm0);
 }
 
 BOOL pifMax7456_Enable(PifMax7456* p_owner, BOOL on)
 {
 	if (on) p_owner->__vm0 |= MAX7456_ENABLE_DISP_OSD_IMAGE_MASK;
 	else p_owner->__vm0 &= ~MAX7456_ENABLE_DISP_OSD_IMAGE_MASK;
-	return pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_VM0, p_owner->__vm0);
+	return pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_VM0, p_owner->__vm0);
 }
 
 BOOL pifMax7456_ClearDisplay(PifMax7456* p_owner)
 {
-	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_DMM,
+	if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_DMM,
 			_displayMode(p_owner, MAX7456_CLEAR_DISP_MEM_CLEAR))) return FALSE;
 
 	// The bit clears itself once every character of the display memory is blank.
@@ -187,7 +190,7 @@ BOOL pifMax7456_WriteChar(PifMax7456* p_owner, uint16_t address, uint8_t charact
 	buf[5] = (uint8_t)address;
 	buf[6] = MAX7456_REG_W_DMDI;
 	buf[7] = character;
-	return pifSpiDevice_Transfer((PifSpiDevice*)p_owner->_p_device, buf, NULL, sizeof(buf));
+	return pifSpiDevice_Transfer(&p_owner->_p_device->parent, buf, NULL, sizeof(buf));
 }
 
 BOOL pifMax7456_WriteChars(PifMax7456* p_owner, uint16_t address, const uint8_t* p_characters, uint16_t count)
@@ -206,7 +209,7 @@ BOOL pifMax7456_WriteChars(PifMax7456* p_owner, uint16_t address, const uint8_t*
 	// reaching the picture, and a port of its own transfer size may not take the run whole. Each of the three is
 	// written character by character, which needs none of it.
 	if (count > MAX7456_COLUMNS || memchr(p_characters, MAX7456_ESCAPE, count) ||
-			(p_owner->_p_device->max_transfer_size && p_owner->_p_device->max_transfer_size < size)) {
+			(p_owner->_p_device->reg.max_transfer_size && p_owner->_p_device->reg.max_transfer_size < size)) {
 		for (i = 0; i < count; i++) {
 			if (!pifMax7456_WriteChar(p_owner, address + i, p_characters[i])) return FALSE;
 		}
@@ -226,18 +229,18 @@ BOOL pifMax7456_WriteChars(PifMax7456* p_owner, uint16_t address, const uint8_t*
 	}
 	buf[n++] = MAX7456_REG_W_DMDI;
 	buf[n++] = MAX7456_ESCAPE;				// ends the run, so the chip leaves auto-increment mode
-	return pifSpiDevice_Transfer((PifSpiDevice*)p_owner->_p_device, buf, NULL, n);
+	return pifSpiDevice_Transfer(&p_owner->_p_device->parent, buf, NULL, n);
 }
 
 BOOL pifMax7456_Invert(PifMax7456* p_owner, BOOL invert)
 {
 	p_owner->__invert = invert ? MAX7456_INVERT_BIT_INVERT : MAX7456_INVERT_BIT_NORMAL;
-	return pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_DMM, _displayMode(p_owner, 0));
+	return pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_DMM, _displayMode(p_owner, 0));
 }
 
 BOOL pifMax7456_Brightness(PifMax7456* p_owner, uint8_t black, uint8_t white)
 {
-	PifDeviceReg* p_device = p_owner->_p_device;
+	PifSpiRegDevice *p_device = p_owner->_p_device;
 	uint8_t buf[MAX7456_BRIGHTNESS_SIZE];
 	uint8_t level, reg;
 	int n = 0;
@@ -251,17 +254,17 @@ BOOL pifMax7456_Brightness(PifMax7456* p_owner, uint8_t black, uint8_t white)
 	level = (uint8_t)((black << 2) | (3 - white));
 	if (level == p_owner->__brightness) return TRUE;
 
-	if (!p_device->max_transfer_size || p_device->max_transfer_size >= MAX7456_BRIGHTNESS_SIZE) {
+	if (!p_device->reg.max_transfer_size || p_device->reg.max_transfer_size >= MAX7456_BRIGHTNESS_SIZE) {
 		// Every row under one chip select: the picture never shows two levels at once.
 		for (reg = MAX7456_REG_W_RB0; reg <= MAX7456_REG_W_RB15; reg++) {
 			buf[n++] = reg;
 			buf[n++] = level;
 		}
-		if (!pifSpiDevice_Transfer((PifSpiDevice*)p_device, buf, NULL, sizeof(buf))) return FALSE;
+		if (!pifSpiDevice_Transfer(&p_device->parent, buf, NULL, sizeof(buf))) return FALSE;
 	}
 	else {
 		for (reg = MAX7456_REG_W_RB0; reg <= MAX7456_REG_W_RB15; reg++) {
-			if (!pifDeviceReg_WriteRegByte(p_device, reg, level)) return FALSE;
+			if (!pifDeviceReg_WriteRegByte(&p_device->reg, reg, level)) return FALSE;
 		}
 	}
 	p_owner->__brightness = level;
@@ -282,25 +285,25 @@ BOOL pifMax7456_WriteNvm(PifMax7456* p_owner, uint8_t char_address, const uint8_
 		return FALSE;
 	}
 	// A background transfer that holds the port would make every access below fail.
-	if (!p_owner->detected || pifDeviceReg_IsBusy(p_owner->_p_device)) {
+	if (!p_owner->detected || pifDeviceReg_IsBusy(&p_owner->_p_device->reg)) {
 		pif_error = E_INVALID_STATE;
 		return FALSE;
 	}
 
 	// The picture has to be off while the character memory is written. The rest of VM0 stays as it is, so the
 	// chip keeps its standard and its sync.
-	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_VM0,
+	if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_VM0,
 			p_owner->__vm0 & ~MAX7456_ENABLE_DISP_OSD_IMAGE_MASK)) return FALSE;
 
 	// Only a pattern that reached the shadow RAM whole is stored, so a broken one never gets into the NVM.
 	ret = _writeShadowRam(p_owner, char_address, font_data);
-	if (ret) ret = pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_CMM, MAX7456_CMM_WRITE_NVM);
+	if (ret) ret = pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_CMM, MAX7456_CMM_WRITE_NVM);
 	if (ret) ret = _waitClear(p_owner, MAX7456_REG_R_STAT, MAX7456_CHAR_MEM_STATUS_MASK, MAX7456_NVM_TIMEOUT);
 
 	// The NVM may still be being written after a timeout, and it is not to be interrupted, so the picture is
 	// left off then.
 	if (ret || pif_error != E_TIMEOUT) {
-		if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MAX7456_REG_W_VM0, p_owner->__vm0)) ret = FALSE;
+		if (!pifDeviceReg_WriteRegByte(&p_owner->_p_device->reg, MAX7456_REG_W_VM0, p_owner->__vm0)) ret = FALSE;
 	}
 	return ret;
 }

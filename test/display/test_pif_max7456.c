@@ -60,21 +60,13 @@ static void _fill(uint8_t* p_data, size_t size, uint8_t seed)
 
 static void testInit(void)
 {
-    PifMax7456 second, third;
-
     CHECK(!pifMax7456_Init(NULL, PIF_ID_AUTO, &s_emu_port, NULL) && pif_error == E_INVALID_PARAM);
     CHECK(!pifMax7456_Init(&s_osd, PIF_ID_AUTO, NULL, NULL) && pif_error == E_INVALID_PARAM);
 
     CHECK(_setUp());
     CHECK(s_osd._p_device != NULL && s_osd._id != PIF_ID_AUTO);
 
-    // The port of the emulator takes two devices, so the third one finds no room.
-    CHECK(pifMax7456_Init(&second, PIF_ID_AUTO, &s_emu_port, NULL));
-    CHECK(!pifMax7456_Init(&third, PIF_ID_AUTO, &s_emu_port, NULL));
-    CHECK(third._p_device == NULL);
-    CHECK(pifMax7456_Clear(&second));
-
-    // The device goes back once, and asking again changes nothing.
+    // The device is let go once, and asking again changes nothing.
     CHECK(pifMax7456_Clear(&s_osd));
     CHECK(s_osd._p_device == NULL);
     CHECK(pifMax7456_Clear(&s_osd));
@@ -261,7 +253,7 @@ static void testWriteChars(void)
 
     // And so does a run too long for the port, while one that just fits goes whole.
     _fill(chars, sizeof(chars), 1);
-    s_osd._p_device->max_transfer_size = 2 * (8 + 4);
+    s_osd._p_device->reg.max_transfer_size = 2 * (8 + 4);
     s_emu_transfers = 0;
     CHECK(pifMax7456_WriteChars(&s_osd, 120, chars, 8));
     CHECK_EQ(s_emu_transfers, 1);
@@ -270,7 +262,7 @@ static void testWriteChars(void)
     CHECK_EQ(s_emu_transfers, 9);
     CHECK(memcmp(s_emu_display + 120, chars, 8) == 0);
     CHECK(memcmp(s_emu_display + 150, chars, 9) == 0);
-    s_osd._p_device->max_transfer_size = 0;
+    s_osd._p_device->reg.max_transfer_size = 0;
 
     // The place of every character of a run, written one by one, is its own.
     CHECK(_setUp());
@@ -346,7 +338,7 @@ static void testBrightness(void)
 
     // A port that cannot take the whole burst writes a row at a time.
     CHECK(_setUp());
-    s_osd._p_device->max_transfer_size = 2;
+    s_osd._p_device->reg.max_transfer_size = 2;
     s_emu_transfers = s_emu_writes = 0;
     CHECK(pifMax7456_Brightness(&s_osd, 1, 1));
     CHECK_EQ(s_emu_transfers, 0);
@@ -357,14 +349,14 @@ static void testBrightness(void)
 
     // A row that did not go out leaves the levels to the next call.
     CHECK(_setUp());
-    s_osd._p_device->max_transfer_size = 2;
+    s_osd._p_device->reg.max_transfer_size = 2;
     s_emu_fail_in = 3;
     CHECK(!pifMax7456_Brightness(&s_osd, 0, 2));
     s_emu_fail_in = -1;
     s_emu_writes = 0;
     CHECK(pifMax7456_Brightness(&s_osd, 0, 2));
     CHECK_EQ(s_emu_writes, 16);
-    s_osd._p_device->max_transfer_size = 0;
+    s_osd._p_device->reg.max_transfer_size = 0;
 }
 
 static void testWriteNvm(void)
@@ -392,10 +384,10 @@ static void testWriteNvm(void)
     s_osd.detected = TRUE;
 
     // Nor while a background transfer holds the port.
-    CHECK(pifDeviceReg_StartWriteRegBytes(s_osd._p_device, MAX7456_REG_W_VM1, &byte, 1));
-    CHECK(pifDeviceReg_IsBusy(s_osd._p_device));
+    CHECK(pifDeviceReg_StartWriteRegBytes(&s_osd._p_device->reg, MAX7456_REG_W_VM1, &byte, 1));
+    CHECK(pifDeviceReg_IsBusy(&s_osd._p_device->reg));
     CHECK(!pifMax7456_WriteNvm(&s_osd, 7, font) && pif_error == E_INVALID_STATE);
-    CHECK_EQ(pifDeviceReg_CheckTransfer(s_osd._p_device), DRS_COMPLETE);
+    CHECK_EQ(pifDeviceReg_CheckTransfer(&s_osd._p_device->reg), DRS_COMPLETE);
     CHECK(pifMax7456_WriteNvm(&s_osd, 7, font));
 
     // A pattern that did not reach the shadow RAM whole is not stored: the NVM write is never asked for.
@@ -453,7 +445,7 @@ int main(void)
         if (s_failed) failed++;
     }
     pifMax7456_Clear(&s_osd);
-    pifSpiPort_Clear(&s_emu_port);
+    _emuClear();
     printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

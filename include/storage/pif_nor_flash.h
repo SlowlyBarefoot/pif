@@ -40,6 +40,13 @@
 #include "communication/pif_spi.h"
 
 
+#ifndef PIF_NOR_FLASH_SPI_HZ
+/// Clock the flash is driven at, at most. The plain read command this driver uses is good for this much on
+/// nearly every serial NOR; a part or a board that will not carry it overrides the define in pif_conf.h.
+#define PIF_NOR_FLASH_SPI_HZ	50000000UL
+#endif
+
+
 #define PIF_NOR_FLASH_PAGE_SIZE		256	///< Bytes of a program page
 #define PIF_NOR_FLASH_SECTOR_SIZE	4096	///< Bytes of an erase sector
 
@@ -68,7 +75,9 @@ typedef struct StPifNorFlash
 
 	// Read-only Member Variable
 	PifId _id;						///< Instance ID
-	PifDeviceReg *_p_device;		///< SPI device of the flash
+	/// The flash on its bus, which pifSpiPort_AddDevice() handed out: &_p_device->reg for the registers,
+	/// &_p_device->parent for the transfers that are one chip select of their own.
+	PifSpiRegDevice *_p_device;
 	uint8_t _jedec_id[3];			///< Manufacturer, memory type, capacity
 	uint32_t _capacity;				///< Bytes that are reached
 
@@ -86,11 +95,10 @@ extern "C" {
 #endif
 
 /**
- * @brief Adds the device to the port and reads its JEDEC ID, which is how it is found.
+ * @brief Reads the JEDEC ID of the flash, which is how it is found.
  * @param p_owner Pointer to the flash instance.
  * @param id Object id, or `PIF_ID_AUTO` to allocate automatically.
- * @param p_port SPI port the device is on.
- * @param p_context Context passed to the SPI device, such as its chip select.
+ * @param p_port SPI port the flash is on. pifSpiPort_AddDevice() puts it there as an SDT_REG device.
  * @param capacity Size of the device in bytes, or 0 to take it from the third byte of the JEDEC
  *        ID, as 2 to the power of it, which is how most devices give it. A capacity above 16MB is
  *        cut to 16MB.
@@ -98,13 +106,17 @@ extern "C" {
  *         answers, or E_WRONG_DATA when the capacity is to be taken from an ID that does not give
  *         it in that way.
  */
-BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context, uint32_t capacity);
+BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context,
+		uint32_t capacity);
 
 /**
- * @brief Removes the device from its port.
+ * @brief Takes the flash off its port.
  * @param p_owner Pointer to the flash instance.
+ * @return `TRUE` when the device was given back, otherwise `FALSE` with pif_error set to
+ *         `E_INVALID_STATE` while a transfer of this device still holds the port. Nothing is torn down
+ *         then, so the call can be made again once the transfer is over.
  */
-void pifNorFlash_Clear(PifNorFlash* p_owner);
+BOOL pifNorFlash_Clear(PifNorFlash *p_owner);
 
 /**
  * @brief Reads bytes from any address, across pages and sectors.

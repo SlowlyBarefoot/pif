@@ -3,9 +3,14 @@
 // R7 answers, the CSD, single and multiple block reads and writes with their tokens, data responses and busy
 // bytes. It answers only while selected, as a card does. Every 64 bytes it advances pif's millisecond clock, so the
 // timeouts of pif_sd_spi run out in a test.
+//
+// The card hangs off a PifSpiPort (pif_spi), which is where its chip select, its bytes and its clock come from.
+// _emuBus() builds the port with the card on it, and a second device on the same port, which is there for the
+// tests that take the bus away from the card.
 #ifndef SD_SPI_EMU_H
 #define SD_SPI_EMU_H
 
+#include "communication/pif_spi.h"
 #include "storage/pif_sd_spi.h"
 
 #include <stdio.h>
@@ -40,7 +45,8 @@ static BOOL s_emu_app;
 static int s_emu_acmd41;				// ACMD41 so far
 static int s_emu_acmd41_needed = 3;		// how many it takes to leave idle; -1 for never
 static BOOL s_emu_reject_write;			// data response "rejected" (CRC error)
-static int s_emu_fast;					// clock calls with TRUE
+static uint32_t s_emu_hz;				// clock the port was last asked for
+static int s_emu_setups;				// times it was asked
 static uint32_t s_emu_bytes;
 static int s_emu_cmd_count[64];
 
@@ -65,7 +71,8 @@ static void _emuReset(EmuCardKind kind)
 	s_emu_acmd41 = 0;
 	s_emu_acmd41_needed = 3;
 	s_emu_reject_write = FALSE;
-	s_emu_fast = 0;
+	s_emu_hz = 0;
+	s_emu_setups = 0;
 	s_emu_mode = EM_CMD;
 	s_emu_cmd_len = 0;
 	s_emu_out_head = s_emu_out_len = 0;
@@ -292,14 +299,24 @@ static uint8_t _emuByte(uint8_t in)
 	return out;
 }
 
-static void _emuSelect(PifSdSpi *p_owner, BOOL select)
+// ---- the bus the card is on ----
+
+#define EMU_CARD		((PifContext *)1)	// what _emuSelect() tells the card by
+#define EMU_OTHER		((PifContext *)2)	// the other device on the same wires
+
+static PifSpiPort s_emu_port;
+static PifSpiDevice *s_emu_other;		// something else sharing the bus with the card
+
+// Only the card is wired to the emulated chip. Anything else on the port is on the same clock and the same
+// bytes, and the card simply never sees them, which is what a second chip select does.
+static void _emuSelect(PifSpiDevice *p_owner, BOOL select)
 {
-	(void)p_owner;
+	if (p_owner->_p_context != EMU_CARD) return;
 	s_emu_cs = select;
 	if (!select) s_emu_cmd_len = 0;
 }
 
-static void _emuTransfer(PifSdSpi *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
+static BOOL _emuTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
 	size_t i;
 	uint8_t in;
@@ -309,12 +326,28 @@ static void _emuTransfer(PifSdSpi *p_owner, const uint8_t *p_write, uint8_t *p_r
 		in = _emuByte(p_write ? p_write[i] : 0xFF);
 		if (p_read) p_read[i] = in;
 	}
+	return TRUE;
 }
 
-static void _emuSetClock(PifSdSpi *p_owner, BOOL fast)
+// A port that can only go as fast as it is told, which is every port: it records what it was asked for.
+static void _emuSetup(PifSpiDevice *p_owner)
 {
-	(void)p_owner;
-	if (fast) s_emu_fast++;
+	if (p_owner->_p_context != EMU_CARD) return;
+	s_emu_hz = p_owner->_hz;
+	s_emu_setups++;
+}
+
+/// Builds the port and the device beside the card's. The card's own is added by pifSdSpi_Init(), so one
+/// slot is left free for it. Safe to call again: the old device list goes first.
+static BOOL _emuBus(void)
+{
+	pifSpiPort_Clear(&s_emu_port);
+	if (!pifSpiPort_Init(&s_emu_port, PIF_ID_AUTO, 2)) return FALSE;
+	s_emu_port.act_select = _emuSelect;
+	s_emu_port.act_transfer = _emuTransfer;
+	s_emu_port.act_setup = _emuSetup;
+	s_emu_other = pifSpiPort_AddDevice(&s_emu_port, PIF_ID_AUTO, 1000000, SDT_BUS, EMU_OTHER);
+	return s_emu_other != NULL;
 }
 
 #endif	// SD_SPI_EMU_H

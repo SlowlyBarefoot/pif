@@ -33,7 +33,7 @@
  */
 static BOOL _command(PifNorFlash* p_owner, uint8_t* p_command, size_t size)
 {
-	return pifSpiDevice_Transfer((PifSpiDevice*)p_owner->_p_device, p_command, NULL, size);
+	return pifSpiDevice_Transfer(&p_owner->_p_device->parent, p_command, NULL, size);
 }
 
 /**
@@ -45,7 +45,7 @@ static BOOL _command(PifNorFlash* p_owner, uint8_t* p_command, size_t size)
  */
 static BOOL _readStatus(PifNorFlash* p_owner, uint8_t* p_status)
 {
-	return pifDeviceReg_Read(p_owner->_p_device, CMD_READ_STATUS, 1, p_status, 1);
+	return pifDeviceReg_Read(&p_owner->_p_device->reg, CMD_READ_STATUS, 1, p_status, 1);
 }
 
 /**
@@ -174,9 +174,10 @@ static BOOL _startErase(PifNorFlash* p_owner, uint8_t* p_command, size_t size)
 	return TRUE;
 }
 
-BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context, uint32_t capacity)
+BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifContext *p_context,
+		uint32_t capacity)
 {
-	PifSpiDevice* p_device;
+	PifSpiRegDevice *p_reg;
 	uint8_t* p_jedec;
 
 	if (!p_owner || !p_port) {
@@ -186,9 +187,10 @@ BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifCon
 
 	memset(p_owner, 0, sizeof(PifNorFlash));
 
-	p_device = pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, p_context);
-	if (!p_device) return FALSE;
-	p_owner->_p_device = &p_device->parent;
+	// The command byte of the flash says read or write itself, so iaddr_read_bit stays 0.
+	p_reg = pifSpiDevice_Reg(pifSpiPort_AddDevice(p_port, PIF_ID_AUTO, PIF_NOR_FLASH_SPI_HZ, SDT_REG, p_context));
+	if (!p_reg) return FALSE;
+	p_owner->_p_device = p_reg;
 
 	if (id == PIF_ID_AUTO) id = pif_id++;
 	p_owner->_id = id;
@@ -196,7 +198,7 @@ BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifCon
 	p_owner->erase_timeout = 500;
 
 	p_jedec = p_owner->_jedec_id;
-	if (!pifDeviceReg_Read(p_owner->_p_device, CMD_JEDEC_ID, 1, p_jedec, 3)) goto fail;
+	if (!pifDeviceReg_Read(&p_owner->_p_device->reg, CMD_JEDEC_ID, 1, p_jedec, 3)) goto fail;
 	// A line that nothing drives reads as all ones or all zeros, and no manufacturer has either code.
 	if ((p_jedec[0] == 0x00 || p_jedec[0] == 0xFF) && p_jedec[1] == p_jedec[0]) {
 		pif_error = E_CANNOT_FOUND;
@@ -228,16 +230,16 @@ fail:
 	return FALSE;
 }
 
-void pifNorFlash_Clear(PifNorFlash* p_owner)
+BOOL pifNorFlash_Clear(PifNorFlash* p_owner)
 {
-	if (!p_owner) return;
+	PifSpiDevice *p_device;
 
-	if (p_owner->_p_device) {
-		PifSpiDevice* p_device = (PifSpiDevice*)p_owner->_p_device;
+	if (!p_owner) return TRUE;
 
-		pifSpiPort_RemoveDevice(p_device->_p_port, p_device);
-		p_owner->_p_device = NULL;
-	}
+	p_device = p_owner->_p_device ? &p_owner->_p_device->parent : NULL;
+	if (p_device && !pifSpiPort_RemoveDevice(p_device->_p_port, p_device)) return FALSE;
+	p_owner->_p_device = NULL;
+	return TRUE;
 }
 
 BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size_t size)
@@ -262,7 +264,7 @@ BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size
 	while (p_owner->__extended && size > PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr)) {
 		len = PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr);
 		if (!_setBank(p_owner, addr)) return FALSE;
-		if (!pifDeviceReg_Read(p_owner->_p_device, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
+		if (!pifDeviceReg_Read(&p_owner->_p_device->reg, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
 				p_data, len)) return FALSE;
 
 		addr += len;
@@ -273,7 +275,7 @@ BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size
 #endif
 	// The device steps the address on by itself, across pages and sectors. A port that splits the read sends
 	// each piece with the address plus what was read, which stays clear of the command byte inside a bank.
-	return pifDeviceReg_Read(p_owner->_p_device, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
+	return pifDeviceReg_Read(&p_owner->_p_device->reg, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
 			p_data, size);
 }
 
@@ -290,7 +292,7 @@ BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_d
 	if (!_isInRange(p_owner, addr, size)) return FALSE;
 	if (!_isFree(p_owner)) return FALSE;
 
-	max_size = p_owner->_p_device->max_transfer_size;
+	max_size = p_owner->_p_device->reg.max_transfer_size;
 	while (size) {
 		// As far as the end of the page: past it the device wraps to the start of the same page.
 		len = PIF_NOR_FLASH_PAGE_SIZE - addr % PIF_NOR_FLASH_PAGE_SIZE;
@@ -304,7 +306,7 @@ BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_d
 		if (!_setBank(p_owner, addr)) return FALSE;
 #endif
 		if (!_writeEnable(p_owner)) return FALSE;
-		if (!pifDeviceReg_Write(p_owner->_p_device, ((uint32_t)CMD_PAGE_PROGRAM << 24) | ADDR_IN_BANK(addr), 4,
+		if (!pifDeviceReg_Write(&p_owner->_p_device->reg, ((uint32_t)CMD_PAGE_PROGRAM << 24) | ADDR_IN_BANK(addr), 4,
 				(uint8_t*)p_data, len)) return FALSE;
 		if (!_waitReady(p_owner, p_owner->program_timeout)) return FALSE;
 

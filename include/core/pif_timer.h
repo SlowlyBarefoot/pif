@@ -9,7 +9,7 @@
 #define PIF_TIMER_H
 
 
-#include "core/pif_task.h"
+#include "core/pif.h"
 
 
 /**

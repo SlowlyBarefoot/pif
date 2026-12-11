@@ -27,6 +27,11 @@ BOOL pifSd_Init(PifSd *p_owner, PifId id, PifSdBus bus, const PifSdOps *p_ops)
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
+	// start_write comes with is_busy: nothing else says when the card has stored the sector it was sent.
+	if (p_ops->start_write && !p_ops->is_busy) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
 
 	memset(p_owner, 0, sizeof(PifSd));
 	if (id == PIF_ID_AUTO) id = pif_id++;
@@ -67,6 +72,36 @@ BOOL pifSd_Write(PifSd *p_owner, uint32_t sector, const uint8_t *p_data, uint32_
 {
 	if (!_check(p_owner, sector, p_data, count)) return FALSE;
 	return (*p_owner->__p_ops->write)(p_owner, sector, p_data, count);
+}
+
+BOOL pifSd_IsBusy(PifSd *p_owner, BOOL *p_busy)
+{
+	if (!p_owner || !p_busy) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	if (p_owner->_type == PIF_SDT_NONE) {
+		pif_error = E_INVALID_STATE;
+		return FALSE;
+	}
+	if (!p_owner->__p_ops->is_busy) {
+		pif_error = E_CANNOT_USE;
+		return FALSE;
+	}
+
+	*p_busy = FALSE;
+	return (*p_owner->__p_ops->is_busy)(p_owner, p_busy);
+}
+
+BOOL pifSd_StartWrite(PifSd *p_owner, uint32_t sector, const uint8_t *p_data)
+{
+	if (!_check(p_owner, sector, p_data, 1)) return FALSE;
+	if (!p_owner->__p_ops->start_write) {
+		pif_error = E_CANNOT_USE;
+		return FALSE;
+	}
+
+	return (*p_owner->__p_ops->start_write)(p_owner, sector, p_data);
 }
 
 uint32_t pifSd_Address(PifSd *p_owner, uint32_t sector)

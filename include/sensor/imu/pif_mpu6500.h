@@ -10,8 +10,7 @@
 #define PIF_MPU6500_H
 
 
-#include "communication/pif_i2c.h"
-#include "communication/pif_spi.h"
+#include "communication/pif_device_reg.h"
 #include "sensor/imu/pif_imu_sensor.h"
 
 

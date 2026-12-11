@@ -2,6 +2,7 @@
 // pif_gps_ublox over an in-memory wire. The UART tasks are not run: a packet is put on the wire and the
 // parser the driver attached to its UART is called directly, and the transmit callback is called the way
 // the TX task does so the queued commands come back off the wire.
+#include "communication/pif_uart.h"
 #include "core/pif_task_manager.h"
 #include "gps/pif_gps_ublox.h"
 

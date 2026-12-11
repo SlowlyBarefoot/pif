@@ -23,7 +23,6 @@
 #define PIF_GPS_H
 
 
-#include "communication/pif_uart.h"
 #include "core/pif_timer_manager.h"
 
 

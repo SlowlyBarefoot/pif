@@ -74,18 +74,25 @@ static void _clearEvents(void)
     s_p_sensor = NULL;
 }
 
+static void _spiSelect(PifSpiDevice *p_owner, BOOL select)
+{
+    (void)p_owner;
+    (void)select;
+}
+
 // Answers like a MAX31855 without faults whose cold junction is at 0 degree.
-static void _spiTransfer(PifSpiDevice* p_owner, uint8_t* p_write, uint8_t* p_read, size_t size)
+static BOOL _spiTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)
 {
     uint16_t data = (uint16_t)s_quarter & 0x3FFF;
 
     (void)p_owner;
     (void)p_write;
-    if (size != 4) return;
+    if (size != 4) return TRUE;
     p_read[0] = data >> 6;
     p_read[1] = (data & 0x3F) << 2;
     p_read[2] = 0;
     p_read[3] = 0;
+    return TRUE;
 }
 
 static void testHysteresis(void)
@@ -312,7 +319,9 @@ static void testMax31855Threshold(void)
     double temperature;
 
     _clearEvents();
+    pifSpiPort_Clear(&s_port);
     CHECK(pifSpiPort_Init(&s_port, PIF_ID_AUTO, 1));
+    s_port.act_select = _spiSelect;
     s_port.act_transfer = _spiTransfer;
     CHECK(pifMax31855_Init(&sensor, PIF_ID_AUTO, &s_port, NULL));
     pifSensor_AttachEvtChange(&sensor.parent, _evtTemperature, NULL);
