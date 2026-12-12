@@ -34,7 +34,11 @@ static PifSd *_ready(BYTE pdrv)
  *
  * f_sync() promises that what is written has reached the media, and disk_write() no longer waits for that
  * itself. This is the one place that waiting is still done, which a client pays once per f_sync() rather
- * than on every sector. A bus module that cannot be asked has waited inside pifSd_Write() already.
+ * than on every sector. A bus module that cannot be asked has waited inside pifSd_Write() already, and says
+ * so by failing the question, which ends the loop below.
+ *
+ * The chip select is high between two of these, so the bus is free for whatever else is wired to it while
+ * the card finishes.
  */
 static DRESULT _sync(PifSd *p_sd)
 {
@@ -105,9 +109,16 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, DWORD sector, UINT count)
 	// read back is what was written; pifSd_IsBusy() is how a caller finds the moment without waiting, and
 	// CTRL_SYNC below is where f_sync() waits the last sector out.
 	//
-	// A card that is still storing one refuses the start rather than wait, and then the write below waits for
-	// it as before. So does a run of sectors, and so does a bus module with no such path at all.
-	if (count == 1 && pifSd_StartWrite(p_sd, sector, buff)) return RES_OK;
+	// A card that is still storing one refuses the start rather than wait. FatFs cannot be sent away to come
+	// back later -- the sector has to be written here -- so the wait for the card to be free is unavoidable,
+	// and it is taken below with the bus let go between the questions. What is avoided is waiting a second
+	// time, for the sector this call sends: the start is simply made again, and the card is left storing it
+	// as it is on the path above. pifSd_Write() is for a run of sectors, for a bus module with no start of
+	// its own, and for the card that refuses the start even with nothing left to store.
+	if (count == 1) {
+		if (pifSd_StartWrite(p_sd, sector, buff)) return RES_OK;
+		if (_sync(p_sd) == RES_OK && pifSd_StartWrite(p_sd, sector, buff)) return RES_OK;
+	}
 	return pifSd_Write(p_sd, sector, buff, count) ? RES_OK : RES_ERROR;
 }
 

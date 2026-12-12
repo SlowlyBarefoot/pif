@@ -56,6 +56,7 @@ static int s_emu_cmd_len;
 static uint8_t s_emu_out[600];
 static int s_emu_out_head, s_emu_out_len;
 static int s_emu_busy;
+static int s_emu_undriven;		// bytes left in which the card does not drive MISO yet, see _emuByte()
 static BOOL s_emu_multi;
 static uint32_t s_emu_sector;
 static int s_emu_data_len;
@@ -77,6 +78,7 @@ static void _emuReset(EmuCardKind kind)
 	s_emu_cmd_len = 0;
 	s_emu_out_head = s_emu_out_len = 0;
 	s_emu_busy = 0;
+	s_emu_undriven = 0;
 	memset(s_emu_cmd_count, 0, sizeof(s_emu_cmd_count));
 }
 
@@ -223,8 +225,14 @@ static uint8_t _emuByte(uint8_t in)
 	// A stuck card answers nothing but busy, which is the one thing a caller must not read as "no card".
 	if (s_emu_kind == EMU_STUCK_BUSY) return 0x00;
 
+	// A card drives MISO only once it has been clocked with the chip select low, so the first byte after it
+	// falls is the idle line and reads as 0xFF whatever the card is doing. A caller that wants an answer
+	// throws that byte away first -- "force DO enabled" in the FatFs driver pif_sd_spi follows.
+	if (s_emu_undriven) {
+		s_emu_undriven--;
+	}
 	// What goes out on this byte.
-	if (s_emu_out_len) {
+	else if (s_emu_out_len) {
 		out = s_emu_out[s_emu_out_head++];
 		s_emu_out_len--;
 	}
@@ -313,7 +321,8 @@ static void _emuSelect(PifSpiDevice *p_owner, BOOL select)
 {
 	if (p_owner->_p_context != EMU_CARD) return;
 	s_emu_cs = select;
-	if (!select) s_emu_cmd_len = 0;
+	if (select) s_emu_undriven = 1;		// it has to be clocked before it drives MISO
+	else s_emu_cmd_len = 0;
 }
 
 static BOOL _emuTransfer(PifSpiPort *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)

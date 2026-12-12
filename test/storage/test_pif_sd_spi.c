@@ -250,6 +250,9 @@ static void testStartWhileBusy(void)
     CHECK(s_emu_cmd_count[24] == 0);                    // nothing went out, and nothing was waited for
     CHECK(!s_emu_cs);
     CHECK(s_emu_busy > 0);                              // it really was still busy, not already free
+    // The refusal is counted, with why: a client that falls back to the call which waits pays for it in the
+    // time of its task, and this is where every one of them can be seen without the client counting its own.
+    CHECK(s_p->_refused == 1);
 
     // Once the card is free the same call goes through.
     for (rounds = 0; rounds < 200; rounds++) {
@@ -259,6 +262,7 @@ static void testStartWhileBusy(void)
     CHECK(!busy && rounds < 200);
     CHECK(pifSd_StartWrite(s_p, 700, s_buf));
     CHECK(s_emu_cmd_count[24] == 1);
+    CHECK(s_p->_refused == 1);                          // a sector that went through is not one of them
 
     // A call that holds the CPU waits the card out as it always does: there is nothing to see the write
     // over, and no state of this library to clear.

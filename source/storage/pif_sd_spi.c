@@ -342,12 +342,18 @@ static BOOL _write(PifSd *p_sd, uint32_t sector, const uint8_t *p_data, uint32_t
  * This is what _waitReady() does in a loop, taken apart so that a task can come back to it. Between two of
  * these the chip select is high, which is what leaves the bus to whatever else is wired to it while the card
  * stores a sector.
+ *
+ * The byte thrown away first is what _select() sends for the same reason: a card drives MISO only once it
+ * has been clocked with the chip select low, so the first byte after it falls is the idle line and reads as
+ * 0xFF whatever the card is doing. Reading that one as the answer tells a caller a busy card is free, and
+ * the caller then pays for it in the command that follows, which does send the byte and is refused.
  */
 static BOOL _pollReady(PifSdSpi *p_owner)
 {
 	uint8_t resp;
 
 	pifSpiDevice_Select(p_owner->__p_device, TRUE);
+	_xfer(p_owner, 0xFF);			// force DO enabled: the answer is the byte after this one
 	resp = _xfer(p_owner, 0xFF);
 	_deselect(p_owner);
 	return resp == 0xFF;

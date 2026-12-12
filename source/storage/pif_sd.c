@@ -101,7 +101,16 @@ BOOL pifSd_StartWrite(PifSd *p_owner, uint32_t sector, const uint8_t *p_data)
 		return FALSE;
 	}
 
-	return (*p_owner->__p_ops->start_write)(p_owner, sector, p_data);
+	// This is the one call of the card that is meant to be refused now and then, and a client that is
+	// refused falls back to one which waits for the card -- a wait it did not plan for, and the longest
+	// thing its task does. So the refusals are counted here, where all of them pass, rather than left to
+	// each client to notice. The step is cleared first so that _fail_step tells of this attempt alone:
+	// PIF_SDS_NONE then means the bus module never reached the card.
+	p_owner->_fail_step = PIF_SDS_NONE;
+	p_owner->_fail_resp = 0;
+	if ((*p_owner->__p_ops->start_write)(p_owner, sector, p_data)) return TRUE;
+	p_owner->_refused++;
+	return FALSE;
 }
 
 uint32_t pifSd_Address(PifSd *p_owner, uint32_t sector)

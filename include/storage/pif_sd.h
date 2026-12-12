@@ -116,6 +116,7 @@ struct StPifSd
 	uint8_t _bus_width;				///< Lines the data goes over: 1 in SPI mode, 1 or 4 in SD mode
 	PifSdStep _fail_step;			///< Step that failed last, PIF_SDS_NONE after a success
 	uint32_t _fail_resp;			///< What the card answered at that step: in SPI mode the R1 byte, or the data response of the sector a write would not take (0x0B not whole, 0x0D refused), 0xFF when nothing answered; in SD mode the card status. 0 after a success.
+	uint32_t _refused;				///< Times pifSd_StartWrite() came back without the sector, since the card started. Each one is a client that falls back to a call which waits for the card, so this is what a round that took far longer than the others is counted by.
 
 	// Private Member Variable
 	const PifSdOps *__p_ops;
