@@ -1,3 +1,10 @@
+# Store every text file with LF; let each checkout use its platform's endings,
+# so a Windows working tree and a Linux one agree with the same commits.
+* text=auto
+
 # Batch files need CRLF line endings for labels and blocks to parse reliably.
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+# Shell scripts need LF for the same reason, even on a Windows checkout.
+*.sh text eol=lf
