@@ -61,10 +61,20 @@
  * ---- a transfer that runs in the background ----
  *
  * act_start_transfer and act_is_busy are optional, and a port that can hand a block to a DMA gives them. The
- * device holding the port keeps holding it, with its chip select where it left it, until
- * pifSpiDevice_CheckTransfer() says the transfer is over -- so the bytes of one device never land in the
- * middle of another's conversation. A port that learns of the end from an interrupt says so with
- * pifSpiPort_sigEndTransfer() and needs no act_is_busy.
+ * device holding the port keeps holding it, with its chip select where it left it, until the transfer is
+ * over -- so the bytes of one device never land in the middle of another's conversation. A port that learns
+ * of the end from an interrupt says so with pifSpiPort_sigEndTransfer() and needs no act_is_busy.
+ *
+ * Over is over. A register transfer raises its chip select and gives the bus back the moment the last bit
+ * has gone, not when pifDeviceReg_CheckTransfer() is called: by then a read has its data in the caller's
+ * buffer and a write has sent its bytes, so holding the bus any longer guards nothing and only keeps the
+ * other devices off it. What the transfer did waits on the device, and pifDeviceReg_CheckTransfer() still
+ * reports it exactly once, however late it comes. A device of SDT_BUS is the exception, and on purpose: its
+ * transfer is one turn of a conversation it holds the bus for, so it keeps the port either way.
+ *
+ * It puts weight on act_recover. The signal does not say which transfer it is for, and the next transfer
+ * can now begin as soon as this one ends, so a late pifSpiPort_sigEndTransfer() from a transfer that was
+ * given up on would end somebody else's. A port must make sure one cannot come.
  *
  * The hooks are here, on the port, and not on what sits above it, so that every device on the bus gets them
  * from one place. That is half of why this module exists.
@@ -75,6 +85,34 @@
 
 #include "communication/pif_device_reg.h"
 #include "core/pif_obj_array.h"
+#if defined(PIF_COLLECT_SIGNAL) && defined(PIF_COLLECT_SIGNAL_SPI)
+	#define COLLECT_SIGNAL_SPI	///< Defined when PIF_COLLECT_SIGNAL is on and PIF_COLLECT_SIGNAL_SPI is too
+	#include "monitor/pif_collect_signal.h"
+#endif
+
+
+#ifdef COLLECT_SIGNAL_SPI
+
+/**
+ * @brief Signals of a port for pifSpiPort_SetCsFlag() and pifSpiPort_ResetCsFlag().
+ *
+ * The _IDX values index the signals, the _BIT values select them.
+ */
+typedef enum EnPifSpiCsFlag
+{
+	SP_CSF_OFF			= 0,
+
+	SP_CSF_STATE_IDX	= 0,	///< PifSpiTransferState of the device using the port
+	SP_CSF_DEVICE_IDX	= 1,	///< Id of the device whose transfer started last
+
+	SP_CSF_STATE_BIT	= 1,
+	SP_CSF_DEVICE_BIT	= 2,
+	SP_CSF_ALL_BIT		= 3,
+
+	SP_CSF_COUNT		= 2
+} PifSpiCsFlag;
+
+#endif	// COLLECT_SIGNAL_SPI
 
 
 struct StPifSpiDevice;
@@ -155,6 +193,11 @@ typedef BOOL (*PifActSpiStartTransfer)(PifSpiPort *p_owner, const uint8_t *p_wri
  *        call pifSpiPort_sigEndTransfer().
  */
 typedef BOOL (*PifActSpiIsBusy)(PifSpiPort *p_owner);
+
+/**
+ * @brief Optional. Stops a transfer that ran past the device timeout and frees a stuck bus.
+ */
+typedef void (*PifActSpiRecover)(PifSpiDevice *p_owner);
 
 
 /**
@@ -251,7 +294,10 @@ typedef struct StPifSpiRegDevice
 struct StPifSpiPort
 {
 	// Public Member Variable
-	uint16_t error_count;			///< Calls refused because the port was already held. The application may clear it.
+	/// Transfers that failed, and calls the port refused because it was already held or the device still
+	/// owed a result. The port counts, the application may clear it. PifI2cPort.error_count counts the same
+	/// two things, so a driver that reads one reads the other the same way.
+	uint16_t error_count;
 
 	// Public Action Function
 	PifActSpiSelect act_select;		///< Drives a chip select. Required.
@@ -259,6 +305,13 @@ struct StPifSpiPort
 	PifActSpiSetup act_setup;		///< Sets the clock and mode of a device. Optional.
 	PifActSpiStartTransfer act_start_transfer;	///< Moves bytes in the background. Optional.
 	PifActSpiIsBusy act_is_busy;	///< Reports a background transfer over. Optional.
+	/// Optional. Called when a transfer started with act_start_transfer runs past the device timeout,
+	/// before the bus is given back, so the port can stop the transfer and bring a stuck bus back. Until
+	/// it has, the port goes on moving bytes into a buffer the caller is free to reuse. It has to make
+	/// sure the stopped transfer never calls pifSpiPort_sigEndTransfer() afterwards: the signal does not
+	/// say which transfer it is for, so a late one would end the next transfer on the port instead.
+	/// A port without it has to keep such a late signal from coming the same way.
+	PifActSpiRecover act_recover;
 
 	// Read-only Member Variable
 	PifId _id;						///< Instance ID
@@ -271,6 +324,9 @@ struct StPifSpiPort
 	/// anything else is set up again, however often it has been on before.
 	uint32_t __set_hz;
 	uint8_t __set_mode;
+#ifdef COLLECT_SIGNAL_SPI
+	PifCollectSignalChannel __cs[SP_CSF_COUNT];
+#endif
 };
 
 
@@ -450,8 +506,11 @@ BOOL pifSpiDevice_Transfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_
  * @brief Starts what pifSpiDevice_Transfer() does and returns without waiting for it.
  *
  * The device goes on holding the port, with its chip select where the start left it -- as the device left it
- * for an SDT_BUS device, low for an SDT_REG one -- until the transfer is reported over, so ask from later
- * releases of the task instead of looping here. p_write and p_read have to stay valid until then.
+ * for an SDT_BUS device, low for an SDT_REG one -- until the transfer is over, so ask from later releases of
+ * the task instead of looping here. p_write and p_read have to stay valid until then.
+ *
+ * An SDT_REG device gives the bus back and raises its chip select at the end of the transfer, before anyone
+ * asks what it did; an SDT_BUS device holds on, because its transfer is one turn of a conversation.
  *
  * An SDT_BUS device is asked with pifSpiDevice_CheckTransfer(), an SDT_REG device with
  * pifDeviceReg_CheckTransfer() on its register access, which is the same question told the way each driver
@@ -488,18 +547,46 @@ PifSpiTransferState pifSpiDevice_CheckTransfer(PifSpiDevice *p_owner);
  *        context if that is where it learns of it.
  *
  * Only a transfer still running is ended, so a second signal for one does not overwrite how it ended, and a
- * signal arriving after the device gave the transfer up does not end the next one.
+ * signal arriving after the device gave the transfer up does not end the next one. A register transfer gives
+ * the bus back here, so the next one may begin before its result is read: a port that cannot promise that a
+ * transfer it stopped will never signal has to keep the late one from arriving some other way.
  * @param p_owner Pointer to the port.
  * @param result TRUE when the transfer succeeded, FALSE for an error.
  */
 void pifSpiPort_sigEndTransfer(PifSpiPort *p_owner, BOOL result);
 
 /**
- * @brief Tells whether any device holds the port, so that a call of another would fail now.
+ * @brief Tells whether any device holds the port, so that a call of another would fail now. For a register
+ *        transfer that is while it runs, not until its result is read.
  * @param p_owner Pointer to the port.
  * @return TRUE while the port is held.
  */
 BOOL pifSpiPort_IsHeld(PifSpiPort *p_owner);
+
+#ifdef COLLECT_SIGNAL_SPI
+
+/**
+ * @brief Adds the selected signals of the port to pifCollectSignal as channels. They follow the
+ *        transfers of every device on the port.
+ * @param p_owner Pointer to the port.
+ * @param index Device of the instance for a module that controls several, as PifSolenoid; PIF_CS_INDEX_ALL
+ *        or any value from its count on for all. Ignored by a module of one device.
+ * @param flag Bit mask of the signals to add.
+ * @return TRUE on success, otherwise FALSE.
+ */
+BOOL pifSpiPort_SetCsFlag(PifSpiPort *p_owner, uint8_t index, PifSpiCsFlag flag);
+
+/**
+ * @brief Removes the selected signals of the port from pifCollectSignal.
+ * @param p_owner Pointer to the port.
+ * @param index Device of the instance for a module that controls several, as PifSolenoid; PIF_CS_INDEX_ALL
+ *        or any value from its count on for all. Ignored by a module of one device.
+ * @param flag Bit mask of the signals to remove.
+ */
+void pifSpiPort_ResetCsFlag(PifSpiPort *p_owner, uint8_t index, PifSpiCsFlag flag);
+
+#endif	// COLLECT_SIGNAL_SPI
+
 
 #ifdef __cplusplus
 }

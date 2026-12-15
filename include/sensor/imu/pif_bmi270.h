@@ -14,8 +14,6 @@
 #include "sensor/imu/pif_imu_sensor.h"
 
 
-#define BMI270_I2C_ADDR(N)			(0x68 + (N))	///< I2C address with SDO on GND (0) or VDDIO (1)
-
 #define BMI270_WHO_AM_I_CONST		0x24	///< Value of the CHIP_ID register
 
 

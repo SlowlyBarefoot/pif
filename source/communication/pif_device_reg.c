@@ -165,3 +165,11 @@ BOOL pifDeviceReg_IsBusy(PifDeviceReg *p_owner)
 	if (!p_owner) return FALSE;
 	return (*p_owner->__p_ops->is_busy)(p_owner);
 }
+
+BOOL pifDeviceReg_CanTransfer(PifDeviceReg *p_owner)
+{
+	if (!p_owner) return FALSE;
+	// The two the buses refuse on: the port is busy, or this device still owes a result. The second one is
+	// the device's own state, which every bus keeps here, so only the first has to be asked of the bus.
+	return p_owner->_state == DRS_IDLE && !(*p_owner->__p_ops->is_busy)(p_owner);
+}

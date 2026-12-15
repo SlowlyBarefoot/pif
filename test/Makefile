@@ -36,7 +36,7 @@ else
   RUN   = $1
 endif
 
-NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_spi test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_gy86 test_pif_vl53l1x test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
+NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_spi test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_ak8963 test_pif_gy86 test_pif_gy91 test_pif_sen0252 test_pif_vl53l1x test_pif_pmw3901 test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
            test_pif_dot_matrix test_pif_fnd test_pif_led test_pif_graphics test_pif_graphics_nofont test_pif_ssd1306 test_pif_tft_lcd test_pif_max7456 test_pif_modbus test_pif_modbus_nolog test_pif_rc_serial \
            test_pif_nor_flash test_pif_nor_flash_ext test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
            test_pif_printf test_pif_printf_nofloat test_pif_ring_buffer_nolock test_pif_modbus_slave_min \
@@ -100,12 +100,29 @@ HMC5883_SRC := sensor/test_pif_hmc5883.c $(ROOT)/source/sensor/mag/pif_hmc5883.c
                $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c) \
                $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
 HMC5883_DEP := $(ROOT)/include/sensor/mag/pif_hmc5883.h sensor/hmc5883_emu.h
+# The one driver on both buses: the test drives it over a fake I2C port and a fake SPI one.
+AK8963_SRC := sensor/test_pif_ak8963.c \
+              $(addprefix $(ROOT)/source/sensor/mag/, pif_ak8963.c pif_ak8963_i2c.c pif_ak8963_spi.c) \
+              $(ROOT)/source/sensor/imu/pif_imu_sensor.c \
+              $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c pif_spi.c) \
+              $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ptr_array.c pif_task.c \
+                  pif_task_manager.c)
+AK8963_DEP := $(addprefix $(ROOT)/include/sensor/mag/, pif_ak8963.h pif_ak8963_i2c.h pif_ak8963_spi.h) \
+              sensor/ak8963_emu.h
 # test_pif_vl53l1x.c includes pif_vl53l1x.c itself to run its reading task directly.
 VL53L1X_SRC := sensor/test_pif_vl53l1x.c \
                $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c) \
                $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c)
 VL53L1X_DEP := $(ROOT)/source/sensor/range/pif_vl53l1x.c $(ROOT)/include/sensor/range/pif_vl53l1x.h \
                sensor/vl53l1x_emu.h
+# test_pif_pmw3901.c includes pif_pmw3901.c itself to run its reading task directly. The chip is a device of
+# SDT_BUS, so the port under it is the whole of pif_spi.
+PMW3901_SRC := sensor/test_pif_pmw3901.c \
+               $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_spi.c) \
+               $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ptr_array.c pif_task.c \
+                   pif_task_manager.c)
+PMW3901_DEP := $(ROOT)/source/sensor/flow/pif_pmw3901.c $(ROOT)/include/sensor/flow/pif_pmw3901.h \
+               sensor/pmw3901_emu.h
 # The three chips of a GY-86 in memory, the magnetometer behind the auxiliary bus of the MPU-6050.
 GY86_SRC := sensor/test_pif_gy86.c \
             $(addprefix $(ROOT)/source/sensor/, imu/pif_gy86.c imu/pif_mpu60x0.c imu/pif_mpu60x0_i2c.c \
@@ -114,6 +131,31 @@ GY86_SRC := sensor/test_pif_gy86.c \
             $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c pif_task_manager.c \
                 pif_timer.c pif_timer_manager.c)
 GY86_DEP := $(ROOT)/include/sensor/imu/pif_gy86.h sensor/hmc5883_emu.h sensor/ms5611_emu.h
+# The chips of a GY-91 in memory, the magnetometer behind the auxiliary bus of the MPU. The board is driven
+# over a fake I2C port and over a fake SPI one, since it is reached the same way on both.
+GY91_SRC := sensor/test_pif_gy91.c \
+            $(addprefix $(ROOT)/source/sensor/imu/, pif_gy91.c pif_gy91_i2c.c pif_gy91_spi.c \
+                pif_mpu6500.c pif_mpu6500_i2c.c pif_mpu6500_spi.c pif_mpu6500_aux.c pif_imu_sensor.c) \
+            $(ROOT)/source/sensor/mag/pif_ak8963.c \
+            $(addprefix $(ROOT)/source/sensor/baro/, pif_bmp280.c pif_bmp280_i2c.c pif_bmp280_spi.c) \
+            $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c pif_spi.c) \
+            $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ptr_array.c pif_task.c \
+                pif_task_manager.c pif_timer.c pif_timer_manager.c)
+GY91_DEP := $(addprefix $(ROOT)/include/sensor/imu/, pif_gy91.h pif_gy91_i2c.h pif_gy91_spi.h \
+                pif_mpu6500_aux.h) \
+            sensor/gy91_emu.h sensor/ak8963_emu.h
+# The chips of a SEN0252 in memory: a BMX160 with the BMM150 die behind its indirect interface, and a
+# BMP388, both on one fake I2C port. Nine axes in one register map is what the module is picked for, so the
+# magnetometer is read out of the data registers of the BMX160 and not off a bus of its own.
+SEN0252_SRC := sensor/test_pif_sen0252.c \
+               $(addprefix $(ROOT)/source/sensor/imu/, pif_sen0252.c pif_bmx160.c pif_bmx160_i2c.c pif_imu_sensor.c) \
+               $(addprefix $(ROOT)/source/sensor/baro/, pif_bmp388.c pif_bmp388_i2c.c) \
+               $(addprefix $(ROOT)/source/communication/, pif_device_reg.c pif_i2c.c) \
+               $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_ptr_array.c pif_task.c \
+                   pif_task_manager.c pif_timer.c pif_timer_manager.c)
+SEN0252_DEP := $(addprefix $(ROOT)/include/sensor/imu/, pif_sen0252.h pif_bmx160.h pif_bmx160_i2c.h) \
+               $(addprefix $(ROOT)/include/sensor/baro/, pif_bmp388.h pif_bmp388_i2c.h) \
+               sensor/sen0252_emu.h
 # An MFRC522 with up to two Type A cards in its field, behind a fake SPI port.
 RC522_SRC := sensor/test_pif_rc522.c \
              $(addprefix $(ROOT)/source/sensor/rfid/, pif_rc522.c pif_rc522_spi.c) \
@@ -348,8 +390,11 @@ run-test_pif_sensor: run-test_pif_quad_encoder
 run-test_pif_sensor_modulated: run-test_pif_sensor
 run-test_pif_ms5611: run-test_pif_sensor_modulated
 run-test_pif_hmc5883: run-test_pif_ms5611
-run-test_pif_gy86: run-test_pif_hmc5883
-run-test_pif_rc522: run-test_pif_gy86
+run-test_pif_ak8963: run-test_pif_hmc5883
+run-test_pif_gy86: run-test_pif_ak8963
+run-test_pif_gy91: run-test_pif_gy86
+run-test_pif_sen0252: run-test_pif_gy91
+run-test_pif_rc522: run-test_pif_sen0252
 run-test_pif_noise_filter: run-test_pif_rc522
 
 run-test_pif_task_manager: run-test_pif_noise_filter
@@ -500,9 +545,25 @@ $(BUILD)/test_pif_ms5611$(EXE): $(MS5611_SRC) $(MS5611_DEP) | $(BUILD)
 $(BUILD)/test_pif_hmc5883$(EXE): $(HMC5883_SRC) $(HMC5883_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(HMC5883_SRC) -o $@
 
+# The waits of the reset and of a mode change are taken out: nothing advances the clock while a host
+# test blocks.
+$(BUILD)/test_pif_ak8963$(EXE): $(AK8963_SRC) $(AK8963_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_AK8963_RESET_DELAY_MS=0 -DPIF_AK8963_MODE_DELAY_US=0 \
+		$(INC) $(AK8963_SRC) -o $@
+
 $(BUILD)/test_pif_gy86$(EXE): $(GY86_SRC) $(GY86_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_MPU60X0_RESET_DELAY_MS=0 -DPIF_GY86_BYPASS_DELAY_MS=0 \
 		-DPIF_MS5611_RESET_DELAY_MS=0 $(INC) $(GY86_SRC) -o $@
+
+# The waits of the setup are taken out: nothing advances the clock while a host test blocks, so each power
+# mode and each write to the magnetometer die is asked about once.
+$(BUILD)/test_pif_sen0252$(EXE): $(SEN0252_SRC) $(SEN0252_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_BMX160_RESET_DELAY_MS=0 -DPIF_BMX160_PMU_TIMEOUT_MS=0 \
+		-DPIF_BMX160_PMU_POLL_MS=0 -DPIF_BMX160_MAG_DELAY_MS=0 -DPIF_BMP388_RESET_DELAY_MS=0 \
+		$(INC) $(SEN0252_SRC) -o $@
+$(BUILD)/test_pif_gy91$(EXE): $(GY91_SRC) $(GY91_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_MPU6500_RESET_DELAY_MS=0 -DPIF_AK8963_RESET_DELAY_MS=0 \
+		-DPIF_AK8963_MODE_DELAY_US=0 $(INC) $(GY91_SRC) -o $@
 
 
 # The waits of the setup are taken out: nothing advances the clock while a host test blocks, so the device is
@@ -510,6 +571,13 @@ $(BUILD)/test_pif_gy86$(EXE): $(GY86_SRC) $(GY86_DEP) | $(BUILD)
 $(BUILD)/test_pif_vl53l1x$(EXE): $(VL53L1X_SRC) $(VL53L1X_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_VL53L1X_BOOT_TIMEOUT_MS=0 -DPIF_VL53L1X_CALIBRATION_TIMEOUT_MS=0 \
 		$(INC) $(VL53L1X_SRC) -o $@
+
+# Every wait of the driver is taken out: nothing advances the clock while a host test blocks, so a wait that
+# was left in would never end. What the driver does between the waits is what there is to test.
+$(BUILD)/test_pif_pmw3901$(EXE): $(PMW3901_SRC) $(PMW3901_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_PMW3901_RESET_DELAY_MS=0 -DPIF_PMW3901_SETUP_WAIT1_MS=0 \
+		-DPIF_PMW3901_SETUP_WAIT2_MS=0 -DPIF_PMW3901_TSRAD_US=0 -DPIF_PMW3901_TSCLK_NCS_US=0 \
+		-DPIF_PMW3901_TSWW_US=0 -DPIF_PMW3901_TSRR_US=0 $(INC) $(PMW3901_SRC) -o $@
 
 $(BUILD)/test_pif_rc522$(EXE): $(RC522_SRC) $(RC522_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(RC522_SRC) -o $@

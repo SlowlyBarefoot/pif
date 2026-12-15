@@ -15,6 +15,11 @@
 #include "sensor/imu/pif_mpu6500.h"
 
 
+/// The chip tells a read from a write by bit 7 of the register address, as every MEMS sensor with a 7-bit
+/// address does. It is the chip's own, so it is set here and not left to the board.
+#define MPU6500_SPI_READ_BIT	0x80
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif

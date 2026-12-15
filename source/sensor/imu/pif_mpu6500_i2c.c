@@ -40,7 +40,7 @@ BOOL pifMpu6500I2c_Init(PifMpu6500 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_
 	// I2C master) is still active. Initialization runs before there is anything to schedule, so
 	// the wait holds the CPU and nothing is lost by it.
 	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MPU6500_REG_PWR_MGMT_1, MPU6500_DEVICE_RESET(1))) goto fail;
-	pif_Delay1ms(100);
+	pif_Delay1ms(PIF_MPU6500_RESET_DELAY_MS);
 
 	if (!pifMpu6500_Config(p_owner, id, p_imu_sensor)) goto fail;
     return TRUE;

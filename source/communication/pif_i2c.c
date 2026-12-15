@@ -21,6 +21,38 @@ static void _setState(PifI2cDevice* p_device, PifDeviceRegState state)
 }
 
 /**
+ * @fn _releasePort
+ * @brief Gives the port back, whoever was holding it.
+ */
+static void _releasePort(PifI2cPort *p_port)
+{
+	p_port->__use_device = NULL;
+	p_port->__started = FALSE;
+}
+
+/**
+ * @fn _endTransfer
+ * @brief Ends a transfer: the result waits on the device, and a started transfer gives the port back here.
+ * @details Here and not in _checkTransfer(), because holding the port past the last byte protects nothing.
+ *          A read has its data in the caller's buffer by then and a write has sent its bytes, so what the
+ *          hold would be guarding is already done; all it does is keep every other device off the bus until
+ *          the owner of this one gets round to asking. The result is kept where it was always kept, on the
+ *          device, so pifDeviceReg_CheckTransfer() still reports it once however long it takes to call.
+ *
+ *          A blocking transfer is not released here. It holds the port from end to end of _transfer(),
+ *          which polls this same state and would lose the port under itself between two pieces.
+ * @param p_device Pointer to the device whose transfer ended.
+ * @param state DRS_COMPLETE or DRS_ERROR.
+ */
+static void _endTransfer(PifI2cDevice *p_device, PifDeviceRegState state)
+{
+	PifI2cPort *p_port = p_device->_p_port;
+
+	_setState(p_device, state);
+	if (p_port->__started && p_port->__use_device == p_device) _releasePort(p_port);
+}
+
+/**
  * @fn _pollTransfer
  * @brief Asks a port without a completion interrupt whether the running transfer is over.
  * @param p_device Pointer to the device whose transfer is running.
@@ -36,11 +68,11 @@ static void _pollTransfer(PifI2cDevice* p_device)
 		break;
 
 	case IR_COMPLETE:
-		_setState(p_device, DRS_COMPLETE);
+		_endTransfer(p_device, DRS_COMPLETE);
 		break;
 
 	case IR_ERROR:
-		_setState(p_device, DRS_ERROR);
+		_endTransfer(p_device, DRS_ERROR);
 		break;
 	}
 }
@@ -84,6 +116,7 @@ static BOOL _transfer(PifI2cDevice* p_device, BOOL write, uint32_t iaddr, uint8_
 	// waiting, so a port that is taken here is held by a transfer from pifDeviceReg_StartRead() or
 	// pifDeviceReg_StartWrite().
 	if (p_port->__use_device) {
+		p_port->error_count++;
 		pif_error = E_INVALID_STATE;
 #ifndef PIF_NO_LOG
 		pifLog_Printf(LT_ERROR, "I2C%c:%u Addr:%Xh Use Addr:%Xh", write ? 'W' : 'R', __LINE__, p_device->addr,
@@ -91,8 +124,17 @@ static BOOL _transfer(PifI2cDevice* p_device, BOOL write, uint32_t iaddr, uint8_
 #endif
 		return FALSE;
 	}
+	// The port is free, and this device is still not. It owes a pifDeviceReg_CheckTransfer() for a
+	// transfer of its own that ended, and the result is waiting in the state this one would write over.
+	// Reported exactly once is a promise, so the second transfer is what gives way.
+	if (p_device->parent._state != DRS_IDLE) {
+		p_port->error_count++;
+		pif_error = E_INVALID_STATE;
+		return FALSE;
+	}
 
 	p_port->__use_device = p_device;
+	p_port->__started = FALSE;
 	ptr = 0;
 	// A write runs at least once, so a write with no data still sends the internal address alone (a
 	// command), or only the slave address when isize is 0 too.
@@ -137,7 +179,7 @@ static BOOL _transfer(PifI2cDevice* p_device, BOOL write, uint32_t iaddr, uint8_
 		ptr += len;
 		size -= len;
 	} while (size);
-	p_port->__use_device = NULL;
+	_releasePort(p_port);
 	_setState(p_device, DRS_IDLE);
 	return TRUE;
 
@@ -145,7 +187,7 @@ fail:
 #ifndef PIF_NO_LOG
 	pifLog_Printf(LT_ERROR, "I2C%c:%u A:%Xh R:%Xh E:%u", write ? 'W' : 'R', line, p_device->addr, iaddr, pif_error);
 #endif
-	p_port->__use_device = NULL;
+	_releasePort(p_port);
 	p_port->error_count++;
 	_setState(p_device, DRS_IDLE);
 	return FALSE;
@@ -163,15 +205,22 @@ static BOOL _write(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, uint8_t
 
 /**
  * @fn _startTransfer
- * @brief Starts a read or write in one piece and leaves the port held for the device until
- *        _checkTransfer() reports it over.
+ * @brief Starts a read or write in one piece and leaves the port held for the device until the transfer
+ *        ends, which _checkTransfer() then reports once.
+ * @details The background action carries it where the port has one, and that is the whole point of the
+ *          two being separate: a port with a blocking call and a DMA gives the first as act_read and the
+ *          second as act_start_read, and a caller that waits waits in the peripheral while this one does
+ *          not. A port without it falls back to the blocking action, which answers IR_COMPLETE here and
+ *          leaves the transfer over before this returns -- still reported once, by _checkTransfer().
  * @return TRUE if the transfer was started, otherwise FALSE with pif_error set.
  */
 static BOOL _startTransfer(PifDeviceReg* p_owner, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size)
 {
 	PifI2cDevice* p_device = (PifI2cDevice*)p_owner;
 	PifI2cPort* p_port = p_device->_p_port;
-	PifActI2cRead act = write ? p_port->act_write : p_port->act_read;
+	PifActI2cRead act = write ? p_port->act_start_write : p_port->act_start_read;
+
+	if (!act) act = write ? p_port->act_write : p_port->act_read;
 
 	// A write of no data still sends the internal address alone, as a blocking one does.
 	if (!act || (!size && !write) || (p_owner->max_transfer_size && size > p_owner->max_transfer_size)) {
@@ -179,12 +228,17 @@ static BOOL _startTransfer(PifDeviceReg* p_owner, BOOL write, uint32_t iaddr, ui
 		return FALSE;
 	}
 
-	if (p_port->__use_device) {
+	if (p_port->__use_device || p_owner->_state != DRS_IDLE) {
+		p_port->error_count++;
 		pif_error = E_INVALID_STATE;
 		return FALSE;
 	}
 
+	// Both set before the action runs: a transfer short enough to end inside it reaches
+	// pifI2cPort_sigEndTransfer() before this returns, and that has to find the port held and the state
+	// running or it would answer for nothing.
 	p_port->__use_device = p_device;
+	p_port->__started = TRUE;
 	_setState(p_device, DRS_RUN);
 	p_owner->__start_time1ms = pif_cumulative_timer1ms;
 	switch ((*act)(p_device, iaddr, isize, p_data, size)) {
@@ -192,7 +246,7 @@ static BOOL _startTransfer(PifDeviceReg* p_owner, BOOL write, uint32_t iaddr, ui
 		break;
 
 	case IR_COMPLETE:
-		_setState(p_device, DRS_COMPLETE);
+		_endTransfer(p_device, DRS_COMPLETE);
 		break;
 
 	case IR_ERROR:
@@ -200,7 +254,7 @@ static BOOL _startTransfer(PifDeviceReg* p_owner, BOOL write, uint32_t iaddr, ui
 		pifLog_Printf(LT_ERROR, "I2C%c:%u A:%Xh R:%Xh E:%u", write ? 'W' : 'R', __LINE__, p_device->addr, iaddr,
 				pif_error);
 #endif
-		p_port->__use_device = NULL;
+		_releasePort(p_port);
 		p_port->error_count++;
 		_setState(p_device, DRS_IDLE);
 		return FALSE;
@@ -218,19 +272,28 @@ static BOOL _startWrite(PifDeviceReg* p_owner, uint32_t iaddr, uint8_t isize, ui
 	return _startTransfer(p_owner, TRUE, iaddr, isize, p_data, size);
 }
 
+/**
+ * @fn _checkTransfer
+ * @brief Reports what the transfer of this device did, once.
+ * @details The port is not what is asked, the device is. A transfer that ended gave the port back when it
+ *          ended, and by now another device may be using it; what it did waits here in the device's own
+ *          state. Only a transfer still running holds the port, which is why the timeout below can still
+ *          give it back.
+ */
 static PifDeviceRegState _checkTransfer(PifDeviceReg* p_owner)
 {
 	PifI2cDevice* p_device = (PifI2cDevice*)p_owner;
 	PifI2cPort* p_port = p_device->_p_port;
 	PifDeviceRegState state;
 
-	if (p_port->__use_device != p_device) return DRS_IDLE;
+	if (p_owner->_state == DRS_IDLE) return DRS_IDLE;
 
 	_pollTransfer(p_device);
 	state = p_owner->_state;
 	if (state == DRS_RUN) {
 		if (pif_cumulative_timer1ms - p_owner->__start_time1ms <= p_owner->timeout) return DRS_RUN;
 		_timeoutTransfer(p_device);
+		_endTransfer(p_device, DRS_ERROR);
 		state = DRS_ERROR;
 	}
 
@@ -240,14 +303,13 @@ static PifDeviceRegState _checkTransfer(PifDeviceReg* p_owner)
 #endif
 		p_port->error_count++;
 	}
-	p_port->__use_device = NULL;
 	_setState(p_device, DRS_IDLE);
 	return state;
 }
 
 static BOOL _isBusy(PifDeviceReg* p_owner)
 {
-	return ((PifI2cDevice*)p_owner)->_p_port->__use_device != NULL;
+	return pifI2cPort_IsHeld(((PifI2cDevice*)p_owner)->_p_port);
 }
 
 static const PifDeviceRegOps c_device_ops = {
@@ -341,10 +403,17 @@ void pifI2cPort_sigEndTransfer(PifI2cPort* p_owner, BOOL result)
 	PifI2cDevice* p_device = (PifI2cDevice*)p_owner->__use_device;
 
 	// Only a transfer still running is ended, so a second signal for one does not overwrite how
-	// it ended.
+	// it ended. A started transfer has given the port back by then, so the second signal finds nothing
+	// holding it -- but one that comes after another device has begun would end that one instead, which
+	// is what act_recover has to make impossible.
 	if (!p_device || p_device->parent._state != DRS_RUN) return;
 
-	_setState(p_device, result ? DRS_COMPLETE : DRS_ERROR);
+	_endTransfer(p_device, result ? DRS_COMPLETE : DRS_ERROR);
+}
+
+BOOL pifI2cPort_IsHeld(PifI2cPort* p_owner)
+{
+	return p_owner && p_owner->__use_device != NULL;
 }
 
 #ifdef COLLECT_SIGNAL_I2C

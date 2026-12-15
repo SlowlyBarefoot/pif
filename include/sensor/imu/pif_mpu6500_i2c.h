@@ -11,6 +11,9 @@
 #include "sensor/imu/pif_mpu6500.h"
 
 
+#define MPU6500_I2C_ADDR(N)			(0x68 + (N))	///< I2C address with AD0 on GND (0) or VDD (1)
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif

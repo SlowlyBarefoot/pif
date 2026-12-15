@@ -11,6 +11,9 @@
 #include "sensor/baro/pif_dps310.h"
 
 
+#define DPS310_I2C_ADDR(N)		(0x76 + (N))	///< 0 ~ 1, default = 1
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif

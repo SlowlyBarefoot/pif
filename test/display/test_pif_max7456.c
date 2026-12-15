@@ -383,9 +383,11 @@ static void testWriteNvm(void)
     CHECK(!pifMax7456_WriteNvm(&s_osd, 7, font) && pif_error == E_INVALID_STATE);
     s_osd.detected = TRUE;
 
-    // Nor while a background transfer holds the port.
+    // Nor while a transfer begun in the background is still owed a pifDeviceReg_CheckTransfer(). This
+    // port moves the bytes at once, so the transfer is over and the bus is free again -- but what it did
+    // is waiting in the device, where every access below would write over it.
     CHECK(pifDeviceReg_StartWriteRegBytes(&s_osd._p_device->reg, MAX7456_REG_W_VM1, &byte, 1));
-    CHECK(pifDeviceReg_IsBusy(&s_osd._p_device->reg));
+    CHECK(!pifDeviceReg_IsBusy(&s_osd._p_device->reg));
     CHECK(!pifMax7456_WriteNvm(&s_osd, 7, font) && pif_error == E_INVALID_STATE);
     CHECK_EQ(pifDeviceReg_CheckTransfer(&s_osd._p_device->reg), DRS_COMPLETE);
     CHECK(pifMax7456_WriteNvm(&s_osd, 7, font));

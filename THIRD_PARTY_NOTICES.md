@@ -123,6 +123,23 @@ that turns the status of the device into a range status therefore come from
 that driver. The driver itself - its structure, its task, its error handling
 and everything else in these two files - is written for PIF.
 
+### PMW3901 initialization sequence
+
+- Files: `source/sensor/flow/pif_pmw3901.c`
+- Origin: Pimoroni `pmw3901-python`,
+  https://github.com/pimoroni/pmw3901-python
+- License: MIT (`LICENSES/MIT.txt`)
+- Copyright (c) 2018 Pimoroni Ltd.
+
+PixArt publishes no meaning for the registers a PMW3901 has to be given before
+it can see anything: the datasheet names them performance optimisation and
+leaves it there. The three register lists `pifPmw3901_Init()` writes, the two
+reads that choose between the branches of them, the arithmetic on the two
+registers one branch writes back, and the waits between them therefore come
+from that library. The register map, the motion burst and its fields, and the
+driver itself - its structure, its bus handling, its timing, its task and its
+error handling - are written for PIF from the PMW3901 datasheet.
+
 ### DPS310 driver
 
 - Files: `include/sensor/baro/pif_dps310.h`, `source/sensor/baro/pif_dps310.c`

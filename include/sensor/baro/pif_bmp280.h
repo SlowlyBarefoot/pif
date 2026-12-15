@@ -15,8 +15,6 @@
 #include "sensor/pif_sensor_event.h"
 
 
-#define BMP280_I2C_ADDR(N)		(0x76 + (N))	///< I2C address with SDO on GND (0) or VDDIO (1)
-
 #define BMP280_WHO_AM_I_CONST	0x58	///< Value of the ID register
 
 

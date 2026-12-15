@@ -5,6 +5,9 @@
 // How long to leave the device before asking again: after a transfer that failed, and between the
 // reads of the status register while the measurement is still running.
 #define BMP280_POLL_DELAY_US		1000UL
+/// Shorter than any loop that would be reading a gyro in the background on this bus, so the retry lands at a
+/// different point of its period rather than inside the same transfer again.
+#define BMP280_BUSY_RETRY_US		200UL
 
 // Asked for as soon as the ring comes round again, which is what a step that needs no wait of its
 // own wants. It is a period rather than pifTask_SetTrigger(), because a trigger is taken before
@@ -82,6 +85,10 @@ static uint32_t _doTask(PifTask* p_task)
 	uint16_t gap;
 	float pressure;
 	float temperature;
+
+	// Another device of this bus is reading in the background. Waiting for it costs this reading a little of
+	// its period; taking the refusal as a failed read would cost it the whole one and log an error for it.
+	if (!pifDeviceReg_CanTransfer(p_owner->_p_device)) return BMP280_BUSY_RETRY_US;
 
 	switch (p_owner->__state) {
 	case BMP280_STATE_START:

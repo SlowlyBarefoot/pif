@@ -5,6 +5,9 @@
 // How long to leave the device before a step that failed is tried again. A device that did not
 // answer is unlikely to answer on the next pass, so the reading waits rather than spinning on it.
 #define MS5611_RETRY_DELAY_US		100000UL
+/// Shorter than any loop that would be reading a gyro in the background on this bus, so the retry lands at a
+/// different point of its period rather than inside the same transfer again.
+#define MS5611_BUSY_RETRY_US		200UL
 
 // Asked for as soon as the ring comes round again, which is what a step that needs no wait of its
 // own wants. It is a period rather than pifTask_SetTrigger(), because a trigger is taken before
@@ -267,6 +270,10 @@ static uint32_t _doTask(PifTask* p_task)
 	// Both drivers share _state, and the timer driver leaves it here between its readings. A task on an
 	// instance whose readings the timer is carrying has nothing to do, and waits rather than spinning.
 	if (p_owner->_state == MS5611_STATE_IDLE) return MS5611_RETRY_DELAY_US;
+
+	// Another device of this bus is reading in the background. Waiting for it costs this reading a little of
+	// its period; taking the refusal as a failed read would cost it MS5611_RETRY_DELAY_US and log an error.
+	if (!pifDeviceReg_CanTransfer(p_owner->_p_device)) return MS5611_BUSY_RETRY_US;
 
 	if (p_owner->_state == MS5611_STATE_CALCURATE) {
 		_compensate(p_owner, &pressure, &temperature);

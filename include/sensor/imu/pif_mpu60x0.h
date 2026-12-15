@@ -14,8 +14,6 @@
 #include "sensor/imu/pif_imu_sensor.h"
 
 
-#define MPU60X0_I2C_ADDR(N)			(0x68 + (N))	///< I2C address with AD0 on GND (0) or VDD (1)
-
 #define MPU60X0_WHO_AM_I_CONST		0x68		///< Value of the WHO_AM_I register
 
 #ifndef PIF_MPU60X0_RESET_DELAY_MS

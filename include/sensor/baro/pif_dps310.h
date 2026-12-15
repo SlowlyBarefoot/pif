@@ -16,8 +16,6 @@
 #include "sensor/pif_sensor_event.h"
 
 
-#define DPS310_I2C_ADDR(N)		(0x76 + (N))	///< 0 ~ 1, default = 1
-
 #define DPS310_PRODUCT_ID_CONST	0x10			///< Value of the PRODUCT_ID register
 
 

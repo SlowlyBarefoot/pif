@@ -11,6 +11,9 @@
 #include "sensor/imu/pif_bmi270.h"
 
 
+#define BMI270_I2C_ADDR(N)			(0x68 + (N))	///< I2C address with SDO on GND (0) or VDDIO (1)
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif

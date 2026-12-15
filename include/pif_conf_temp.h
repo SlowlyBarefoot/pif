@@ -97,6 +97,7 @@
 //#define PIF_COLLECT_SIGNAL_MODBUS_ASCII_MASTER
 //#define PIF_COLLECT_SIGNAL_MODBUS_RTU_MASTER
 //#define PIF_COLLECT_SIGNAL_PID_CONTROL
+//#define PIF_COLLECT_SIGNAL_PMW3901
 //#define PIF_COLLECT_SIGNAL_PULSE
 //#define PIF_COLLECT_SIGNAL_SENSOR_SWITCH
 //#define PIF_COLLECT_SIGNAL_SENSOR_THRESHOLD
@@ -105,6 +106,7 @@
 //#define PIF_COLLECT_SIGNAL_SOLENOID
 //#define PIF_COLLECT_SIGNAL_SOUND_LEVEL
 //#define PIF_COLLECT_SIGNAL_SOUND_TONE
+//#define PIF_COLLECT_SIGNAL_SPI
 //#define PIF_COLLECT_SIGNAL_UART
 //#define PIF_COLLECT_SIGNAL_VL53L1X
 //#define PIF_COLLECT_SIGNAL_VS1838B
@@ -372,6 +374,40 @@
 
 // Size of the buffer pifPmlcdI2c_Printf() formats into, with the terminating null.
 //#define PIF_PMLCD_I2C_PRINTF_SIZE			32
+
+
+// -------- pifPmw3901 ---------------------------
+
+// How long (ms) pifPmw3901_Init() leaves the chip after the reset before it says anything else to it.
+//#define PIF_PMW3901_RESET_DELAY_MS		20
+
+// Wait (us) between the address of a read and the data of it, which the chip needs to put the data up: the
+// datasheet's tSRAD, and tSRAD-MOT before the bytes of a motion burst. It holds the CPU, once per reading.
+//#define PIF_PMW3901_TSRAD_US				35
+
+// How long (us) the chip select stays low after the last clock of a write. The datasheet's tSCLK-NCS.
+//#define PIF_PMW3901_TSCLK_NCS_US			35
+
+// Wait (us) after a write before anything else is said to the chip. The datasheet's tSWW and tSWR.
+//#define PIF_PMW3901_TSWW_US				45
+
+// Wait (us) after a read before anything else is said to the chip. The datasheet's tSRW and tSRR.
+//#define PIF_PMW3901_TSRR_US				20
+
+// Fewest features a reading may be made of and still count as one worth having, when its shutter is at
+// PIF_PMW3901_SHUTTER_UPPER_MAX as well. The two together are a surface the device cannot see.
+//#define PIF_PMW3901_SQUAL_MIN				0x19
+
+// The shutter wide open: the device is taking in all the light it can.
+//#define PIF_PMW3901_SHUTTER_UPPER_MAX		0x1F
+
+// The two waits (ms) the setup list of the device asks for, in the order it asks for them. They are the
+// device's own: a board has no reason to change them, and a host test sets them to 0.
+//#define PIF_PMW3901_SETUP_WAIT1_MS		10
+//#define PIF_PMW3901_SETUP_WAIT2_MS		240
+
+// How long (us) to leave the device before a reading that failed is tried again.
+//#define PIF_PMW3901_RETRY_DELAY_US		100000UL
 
 
 // -------- pifPulse -----------------------------

@@ -7,6 +7,23 @@
  * A bus driver, such as pif_i2c or pif_spi, embeds a PifDeviceReg as the first member of its device, named
  * parent, and calls pifDeviceReg_Init() for it. A client, such as a sensor driver, keeps a PifDeviceReg pointer and
  * uses only the pifDeviceReg_ functions, so the same client works on every bus.
+ *
+ * ---- a transfer holds the bus until it ends, and no longer ----
+ *
+ * A transfer begun with pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() holds the whole bus while it
+ * runs, and gives it back the moment it ends -- not when pifDeviceReg_CheckTransfer() is called. By then a
+ * read has its data in the caller's buffer and a write has sent its bytes, so holding on any longer guards
+ * nothing and only keeps the other devices off the bus.
+ *
+ * What the transfer did is not on the bus, it is on the device, and it waits there: pifDeviceReg_CheckTransfer()
+ * reports it exactly once however late it is called. So pifDeviceReg_IsBusy() is not "my result is still
+ * there" -- it answers whether a transfer is running now, which is the only thing that stops another one
+ * from starting.
+ *
+ * A result that has not been reported does hold one thing: the device itself. Until pifDeviceReg_CheckTransfer()
+ * has taken it, every other transfer of that same device fails with E_INVALID_STATE, because starting one
+ * would write over the result and the promise is that it is reported exactly once. The bus is free for the
+ * others; the device is not free for itself.
  */
 #ifndef PIF_DEVICE_REG_H
 #define PIF_DEVICE_REG_H
@@ -45,7 +62,7 @@ typedef struct StPifDeviceRegOps
 	BOOL (*start_read)(PifDeviceReg *p_device, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size);	///< Starts a read and returns at once.
 	BOOL (*start_write)(PifDeviceReg *p_device, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size);	///< Starts a write and returns at once.
 	PifDeviceRegState (*check_transfer)(PifDeviceReg *p_device);	///< Reports the state of the transfer started last.
-	BOOL (*is_busy)(PifDeviceReg *p_device);	///< Tells whether the port is held by a transfer started with start_read or start_write.
+	BOOL (*is_busy)(PifDeviceReg *p_device);	///< Tells whether a transfer started with start_read or start_write is running on the port.
 } PifDeviceRegOps;
 
 /**
@@ -63,7 +80,9 @@ struct StPifDeviceReg
 	/// Context given to pifDeviceReg_Init(), the bus driver's own: pif_i2c keeps what the application gave
 	/// the device, pif_spi the PifSpiDevice the access belongs to.
 	PifContext *_p_context;
-	volatile PifDeviceRegState _state;	///< Of the transfer that holds the port for this device.
+	/// Of the transfer this device started last. It outlives the hold: the bus is given back when the
+	/// transfer ends, and what it did waits here until pifDeviceReg_CheckTransfer() takes it.
+	volatile PifDeviceRegState _state;
 
 	// Private Member Variable
 	const PifDeviceRegOps *__p_ops;
@@ -89,9 +108,10 @@ void pifDeviceReg_Init(PifDeviceReg *p_owner, PifId id, PifContext *p_context, c
  * @brief Reads a block from an internal address of the device, waiting until it is over. With
  *        max_transfer_size set, a longer block is read in pieces, each from its own internal address (iaddr
  *        plus the bytes already read), so the device has to step the address on by itself.
- *        Fails with pif_error set to E_INVALID_STATE, without touching the bus, while the port is held by a
- *        transfer from pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() that pifDeviceReg_CheckTransfer() has
- *        not reported over yet. The same goes for every blocking function built on it.
+ *        Fails with pif_error set to E_INVALID_STATE, without touching the bus, while a transfer from
+ *        pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() is running on the port, or while this device
+ *        still owes pifDeviceReg_CheckTransfer() the result of one of its own. The same goes for every
+ *        blocking function built on it.
  * @param p_owner Pointer to the device. NULL fails with E_INVALID_PARAM.
  * @param iaddr Internal address to read from.
  * @param isize Bytes of the internal address. 0 reads from where the device is.
@@ -211,11 +231,13 @@ BOOL pifDeviceReg_WriteRegBit16(PifDeviceReg *p_owner, uint8_t reg, PifRegMask m
 
 /**
  * @brief Starts a read from an internal address of the device and returns at once. The port stays held for
- *        the device until pifDeviceReg_CheckTransfer() reports the read over, so ask it from later releases of the
- *        task instead of looping here. p_data has to stay valid until then. The read is not split, so size
- *        must not exceed max_transfer_size when it is set. On a port that cannot read in the background the
- *        read is already over when this returns, and pifDeviceReg_CheckTransfer() still reports it.
- *        Fails with pif_error set to E_INVALID_STATE while the port is held.
+ *        the device until the read ends, and is given back then; what the read did waits on the device for
+ *        pifDeviceReg_CheckTransfer(), so ask it from later releases of the task instead of looping here.
+ *        p_data has to stay valid until the read ends. The read is not split, so size must not exceed
+ *        max_transfer_size when it is set. On a port that cannot read in the background the read is already
+ *        over when this returns, so the port is free again, and pifDeviceReg_CheckTransfer() still reports it.
+ *        Fails with pif_error set to E_INVALID_STATE while a transfer is running on the port, or while this
+ *        device still owes pifDeviceReg_CheckTransfer() the result of one of its own.
  * @param p_owner Pointer to the device.
  * @param iaddr Internal address to read from.
  * @param isize Bytes of the internal address. 0 reads from where the device is.
@@ -237,10 +259,11 @@ BOOL pifDeviceReg_StartReadRegBytes(PifDeviceReg *p_owner, uint8_t reg, uint8_t 
 
 /**
  * @brief Starts a write to an internal address of the device and returns at once, held and ended as a read from
- *        pifDeviceReg_StartRead() is. p_data has to stay unchanged until pifDeviceReg_CheckTransfer() reports the
- *        write over, since the port may still be sending from it. The write is not split, so size must not
- *        exceed max_transfer_size when it is set. What a write of size 0 sends depends on the bus.
- *        Fails with pif_error set to E_INVALID_STATE while the port is held.
+ *        pifDeviceReg_StartRead() is. p_data has to stay unchanged until the write ends, since the port may
+ *        still be sending from it. The write is not split, so size must not exceed max_transfer_size when it
+ *        is set. What a write of size 0 sends depends on the bus.
+ *        Fails with pif_error set to E_INVALID_STATE while a transfer is running on the port, or while this
+ *        device still owes pifDeviceReg_CheckTransfer() the result of one of its own.
  * @param p_owner Pointer to the device.
  * @param iaddr Internal address to write to.
  * @param isize Bytes of the internal address. 0 writes from where the device is.
@@ -262,8 +285,10 @@ BOOL pifDeviceReg_StartWriteRegBytes(PifDeviceReg *p_owner, uint8_t reg, uint8_t
 
 /**
  * @brief Reports how a transfer begun with pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() stands, waiting
- *        for nothing. DRS_COMPLETE and DRS_ERROR are each reported once: they free the port. A transfer that runs
- *        past the device timeout is reported as DRS_ERROR with pif_error set to E_TIMEOUT.
+ *        for nothing. DRS_COMPLETE and DRS_ERROR are each reported once, and reporting is what frees the
+ *        device for its next transfer -- the port was freed when the transfer ended. A transfer that runs
+ *        past the device timeout is reported as DRS_ERROR with pif_error set to E_TIMEOUT, and the port is
+ *        given back then, since that one never ended by itself.
  * @param p_owner Pointer to the device.
  * @return DRS_RUN while the transfer is running, DRS_COMPLETE or DRS_ERROR when it is over, and DRS_IDLE when
  *         nothing was started.
@@ -272,12 +297,30 @@ PifDeviceRegState pifDeviceReg_CheckTransfer(PifDeviceReg *p_owner);
 
 /**
  * @brief Tells whether a transfer from pifDeviceReg_StartRead() or pifDeviceReg_StartWrite(), for this device or
- *        another on its port, holds the port, so that any other transfer on the port would fail with
+ *        another on its port, is running, so that any other transfer on the port would fail with
  *        E_INVALID_STATE now.
+ *
+ *        It goes FALSE when the transfer ends, not when its result is read. A device whose transfer is over
+ *        but unreported does not hold the port -- though it does still refuse transfers of its own.
  * @param p_owner Pointer to the device.
- * @return TRUE while the port is held, otherwise FALSE.
+ * @return TRUE while a transfer is running on the port, otherwise FALSE.
  */
 BOOL pifDeviceReg_IsBusy(PifDeviceReg *p_owner);
+
+/**
+ * @brief Tells whether a transfer on this device would be taken now, rather than refused with
+ *        E_INVALID_STATE. It is FALSE on both counts that refuse one: a transfer running on the port, and a
+ *        result of this device's own that pifDeviceReg_CheckTransfer() has not taken yet.
+ *
+ *        Ask it from a task that shares its bus with a device that reads in the background, and come back a
+ *        little later when it says no. Coming back is what matters: a task that treats a refusal as a failed
+ *        read instead reports an error for something that is only other traffic. Pick a delay shorter than
+ *        the period of whatever holds the bus, or the task returns at the same point of every period and
+ *        finds it held every time.
+ * @param p_owner Pointer to the device.
+ * @return TRUE when a transfer would be taken, otherwise FALSE.
+ */
+BOOL pifDeviceReg_CanTransfer(PifDeviceReg *p_owner);
 
 #ifdef __cplusplus
 }

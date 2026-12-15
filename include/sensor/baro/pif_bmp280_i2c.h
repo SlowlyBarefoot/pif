@@ -11,6 +11,9 @@
 #include "sensor/baro/pif_bmp280.h"
 
 
+#define BMP280_I2C_ADDR(N)		(0x76 + (N))	///< I2C address with SDO on GND (0) or VDDIO (1)
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif

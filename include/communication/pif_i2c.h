@@ -6,8 +6,46 @@
  * The platform gives a PifI2cPort the functions that move bytes on its bus. Each slave on the bus is a
  * PifI2cDevice, and the drivers of the slaves use it through &device->parent with the pifDeviceReg_ functions. A
  * transfer can run in the background and end with pifI2cPort_sigEndTransfer() or act_check. A read or a write
- * started with pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() then returns at once, and the port stays held
- * until pifDeviceReg_CheckTransfer() reports it over.
+ * started with pifDeviceReg_StartRead() or pifDeviceReg_StartWrite() then returns at once, and the port is held
+ * until that transfer ends.
+ *
+ * ---- waiting and not waiting are two ways of moving the same bytes ----
+ *
+ * act_read and act_write are what the port must have, and they are the way that waits: a blocking transfer
+ * goes out through them and is over when they say it is. act_start_read and act_start_write are optional,
+ * and they are the way that does not: a transfer from pifDeviceReg_StartRead() or pifDeviceReg_StartWrite()
+ * goes out through them and is reported over later, by pifI2cPort_sigEndTransfer() or act_check.
+ *
+ * They are two actions and not one because a peripheral usually offers both and they are not the same code.
+ * A board with a blocking call and a DMA (HAL_I2C_Mem_Read and HAL_I2C_Mem_Read_DMA, say) gives the first as
+ * act_read and the second as act_start_read, and then a driver that waits waits in the peripheral instead of
+ * spinning on a flag, while a driver that cannot be held gets the DMA. A board that gave only one of them
+ * had to make every caller live with that choice.
+ *
+ * A port that has no background transfer leaves act_start_read and act_start_write NULL, and a started
+ * transfer falls back to act_read or act_write: it is already over when the start returns, and
+ * pifDeviceReg_CheckTransfer() still reports it once. That is what every port in the tree did before these
+ * two existed, so nothing has to be written again to go on working.
+ *
+ * Either way act_check and act_recover and pifI2cPort_sigEndTransfer() are about the started transfer
+ * whichever action carried it out.
+ *
+ * ---- a transfer holds the port until it ends, and no longer ----
+ *
+ * A started transfer gives the port back the moment it ends, not when pifDeviceReg_CheckTransfer() is
+ * called: by then a read has its data in the caller's buffer and a write has sent its bytes, so holding
+ * the bus any longer guards nothing and only keeps the other devices off it. What the transfer did waits
+ * on the device, and pifDeviceReg_CheckTransfer() still reports it exactly once, however late it comes.
+ *
+ * So do not read pifI2cPort_IsHeld() or pifDeviceReg_IsBusy() as "my result is still there". They answer
+ * whether a transfer is running now, which is the only thing that stops another one from starting.
+ *
+ * A transfer that never ends is the one case where the port stays held, and that is the point: the device
+ * timeout then reports it as DRS_ERROR and act_recover frees the bus.
+ *
+ * It puts more weight on act_recover. The signal does not say which transfer it is for, and the next
+ * transfer can now begin as soon as this one ends, so a late pifI2cPort_sigEndTransfer() from a transfer
+ * that was given up on would end somebody else's. A port must make sure one cannot come.
  *
  * ---- a register device and a raw one are the same device here ----
  *
@@ -46,9 +84,9 @@
  */
 typedef enum EnPifI2cReturn
 {
-	IR_WAIT,	///< Started. It ends later with pifI2cPort_sigEndTransfer() or act_check.
+	IR_WAIT,		///< Started. It ends later with pifI2cPort_sigEndTransfer() or act_check.
 	IR_COMPLETE,	///< Done
-	IR_ERROR	///< Failed
+	IR_ERROR		///< Failed
 } PifI2cReturn;
 
 #ifdef COLLECT_SIGNAL_I2C
@@ -85,14 +123,32 @@ typedef struct StPifI2cPort PifI2cPort;
  * @brief Reads size bytes from internal address iaddr of isize bytes (0 for none) of a device.
  */
 typedef PifI2cReturn (*PifActI2cRead)(PifI2cDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size);
+
 /**
  * @brief Writes size bytes to internal address iaddr of isize bytes (0 for none) of a device.
  */
 typedef PifI2cReturn (*PifActI2cWrite)(PifI2cDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size);
+
 /**
- * @brief Polls a transfer that act_read or act_write answered with IR_WAIT.
+ * @brief Optional. Starts the read that act_read does and returns without waiting for it.
+ *
+ * It answers IR_WAIT for a transfer it has started, and the port then ends it with
+ * pifI2cPort_sigEndTransfer() or reports it with act_check. p_data stays the caller's until then.
+ * A peripheral that cannot start one for this request may do the read here and answer IR_COMPLETE.
+ */
+typedef PifI2cReturn (*PifActI2cStartRead)(PifI2cDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size);
+
+/**
+ * @brief Optional. Starts the write that act_write does and returns without waiting for it, ended and
+ *        reported as a read from act_start_read is. p_data must stay unchanged until then.
+ */
+typedef PifI2cReturn (*PifActI2cStartWrite)(PifI2cDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t* p_data, size_t size);
+
+/**
+ * @brief Polls a transfer that one of the four transfer actions answered with IR_WAIT.
  */
 typedef PifI2cReturn (*PifActI2cCheck)(PifI2cDevice *p_owner);
+
 /**
  * @brief Stops a transfer that ran past the device timeout and frees a stuck bus.
  */
@@ -108,7 +164,7 @@ struct StPifI2cDevice
 	PifDeviceReg parent;	///< Register access of the device. Must stay the first member.
 
 	// Public Member Variable
-	uint8_t addr;	///< 7 bit slave address
+	uint8_t addr;			///< 7 bit slave address
 
 	// Read-only Member Variable
 	PifI2cPort *_p_port;	///< Port the device is on
@@ -121,17 +177,29 @@ struct StPifI2cDevice
 struct StPifI2cPort
 {
 	// Public Member Variable
-	uint16_t error_count;	///< Transfers that failed. The port counts, the application may clear it.
+	/// Transfers that failed, and calls the port refused because it was already held or the device still
+	/// owed a result. The port counts, the application may clear it. PifSpiPort.error_count counts the same
+	/// two things, so a driver that reads one reads the other the same way.
+	uint16_t error_count;
 
 	// Public Action Function
-	PifActI2cRead act_read;	///< Reads from a device. Required.
-	PifActI2cWrite act_write;	///< Writes to a device. Required.
-	/// Optional. Polled while a transfer that act_read or act_write answered with IR_WAIT is
+	/// Reads from a device and waits until it is over. Required: it is what a blocking transfer goes
+	/// out through, and what a started one falls back to when act_start_read is missing.
+	PifActI2cRead act_read;
+	/// Writes to a device and waits until it is over. Required, as act_read is.
+	PifActI2cWrite act_write;
+	/// Optional. Reads from a device in the background, for a port that can hand the transfer to a DMA
+	/// or an interrupt. Only pifDeviceReg_StartRead() uses it; a blocking read always goes to act_read.
+	PifActI2cStartRead act_start_read;
+	/// Optional. Writes to a device in the background, as act_start_read reads. Only
+	/// pifDeviceReg_StartWrite() uses it.
+	PifActI2cStartWrite act_start_write;
+	/// Optional. Polled while a transfer that one of the transfer actions answered with IR_WAIT is
 	/// running, for a port that cannot call pifI2cPort_sigEndTransfer() from an interrupt. It
 	/// returns IR_WAIT until the transfer is over, then IR_COMPLETE or IR_ERROR.
 	PifActI2cCheck act_check;
-	/// Optional. Called when a transfer that act_read or act_write answered with IR_WAIT runs past
-	/// the device timeout, before the port is given back, so the port can stop the transfer and
+	/// Optional. Called when a transfer that one of the transfer actions answered with IR_WAIT runs
+	/// past the device timeout, before the port is given back, so the port can stop the transfer and
 	/// bring a stuck bus back (reset the peripheral, clock SDA free). It has to make sure the
 	/// stopped transfer never calls pifI2cPort_sigEndTransfer() afterwards: the signal does not say
 	/// which transfer it is for, so a late one would end the next transfer on the port instead.
@@ -144,6 +212,9 @@ struct StPifI2cPort
 	// Private Member Variable
     PifObjArray __devices;
     volatile PifI2cDevice* __use_device;
+    /// The transfer holding the port came from pifDeviceReg_StartRead() or pifDeviceReg_StartWrite(), so
+    /// the port is given back the moment it ends. A blocking transfer holds it from end to end instead.
+    volatile BOOL __started;
 #ifdef COLLECT_SIGNAL_I2C
 	PifCollectSignalChannel __cs[I2_CSF_COUNT];
 #endif
@@ -209,6 +280,21 @@ PifI2cDevice *pifI2cPort_TemporaryDevice(PifI2cPort *p_owner, uint8_t addr, PifC
  * @param result Transfer result flag (`TRUE` for success, `FALSE` for error).
  */
 void pifI2cPort_sigEndTransfer(PifI2cPort* p_owner, BOOL result);
+
+/**
+ * @brief Tells whether a transfer is running on the port, so that any other transfer on it would fail
+ *        with E_INVALID_STATE now.
+ * @details This is the port asked the question that pifDeviceReg_IsBusy() asks a device: the answer is
+ *          the port's either way, because one transfer holds the whole bus. It is for a caller that has
+ *          the port and no device of it to ask through -- a board bringing the bus up, or a probe
+ *          deciding whether it may borrow pifI2cPort_TemporaryDevice().
+ *
+ *          It goes FALSE when the transfer ends, not when its result is read: a device whose transfer is
+ *          over but unreported does not hold the bus.
+ * @param p_owner Pointer to the port.
+ * @return TRUE while the port is held, otherwise FALSE.
+ */
+BOOL pifI2cPort_IsHeld(PifI2cPort* p_owner);
 
 #ifdef COLLECT_SIGNAL_I2C
 

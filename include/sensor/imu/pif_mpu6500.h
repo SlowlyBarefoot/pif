@@ -14,9 +14,13 @@
 #include "sensor/imu/pif_imu_sensor.h"
 
 
-#define MPU6500_I2C_ADDR(N)			(0x68 + (N))	///< I2C address with AD0 on GND (0) or VDD (1)
-
 #define MPU6500_WHO_AM_I_CONST		0x70	///< Value of the WHO_AM_I register
+
+#ifndef PIF_MPU6500_RESET_DELAY_MS
+/// How long pifMpu6500I2c_Init() and pifMpu6500Spi_Init() leave the device after a reset before they read or
+/// write a register. 0 for a platform that waits for the device somewhere else.
+#define PIF_MPU6500_RESET_DELAY_MS	100
+#endif
 
 
 /**
