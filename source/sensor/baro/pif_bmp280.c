@@ -157,8 +157,7 @@ BOOL pifBmp280_Config(PifBmp280* p_owner, PifId id)
     	return FALSE;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	if (!pifDeviceReg_ReadRegBytes(p_owner->_p_device, BMP280_REG_CALIB, (uint8_t*)&p_owner->__calib_param, 24)) return FALSE;
 

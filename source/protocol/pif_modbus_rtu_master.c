@@ -369,8 +369,7 @@ BOOL pifModbusRtuMaster_Init(PifModbusRtuMaster *p_owner, PifId id)
 
     p_owner->__timeout_ms = PIF_MODBUS_MASTER_TIMEOUT;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     return TRUE;
 }
 

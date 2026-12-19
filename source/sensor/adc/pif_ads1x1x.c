@@ -186,8 +186,7 @@ BOOL pifAds1x1x_Init(PifAds1x1x *p_owner, PifId id, PifAds1x1xType type, PifI2cP
 
 	memset(p_owner, 0, sizeof(PifAds1x1x));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_context);
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;

@@ -518,8 +518,7 @@ BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type)
     p_owner->__tx.timeout_ms = PIF_XMODEM_RESPONSE_TIMEOUT;
     p_owner->__rx.timeout_ms = PIF_XMODEM_RECEIVE_TIMEOUT;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     return TRUE;
 
 fail:

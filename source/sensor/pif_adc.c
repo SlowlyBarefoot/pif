@@ -161,8 +161,7 @@ BOOL pifAdc_Init(PifAdc* p_owner, PifId id, uint8_t channel_count, uint8_t resol
 		p_owner->_channel[i].__div = 1;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_channel_count = channel_count;
 	p_owner->_resolution = resolution;
 	p_owner->_vref_mv = vref_mv;

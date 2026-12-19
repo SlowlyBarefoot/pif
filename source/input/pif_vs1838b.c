@@ -256,8 +256,7 @@ BOOL pifVs1838b_Init(PifVs1838b *p_owner, PifId id, const char *name)
 	if (!p_owner->_p_task) return FALSE;
 	p_owner->_p_task->name = name ? name : "VS1838B";
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_tolerance = PIF_VS1838B_TOLERANCE;
 	p_owner->_release_time1ms = PIF_VS1838B_RELEASE_TIME;
 	p_owner->_address = PIF_VS1838B_ADDRESS_ALL;

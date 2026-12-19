@@ -128,8 +128,7 @@ BOOL pifRingBuffer_InitHeap(PifRingBuffer* p_owner, PifId id, uint16_t size)
 		goto fail;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
     p_owner->_size = size;
     return TRUE;
 
@@ -149,8 +148,7 @@ BOOL pifRingBuffer_InitStatic(PifRingBuffer* p_owner, PifId id, uint16_t size, u
 
 	p_owner->__p_buffer = p_buffer;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
     p_owner->_bt.is_static = TRUE;
     p_owner->_size = size;
     return TRUE;

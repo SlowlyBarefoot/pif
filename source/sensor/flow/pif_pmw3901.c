@@ -358,8 +358,7 @@ BOOL pifPmw3901_Init(PifPmw3901 *p_owner, PifId id, PifSpiPort *p_port, PifConte
 	// told what it ought to be.
 	if (!_readByte(p_owner->_p_device, PMW3901_REG_ORIENTATION, &p_owner->_orientation)) goto fail;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	return TRUE;
 
 fail:

@@ -158,8 +158,7 @@ BOOL pifCan_Init(PifCan *p_owner, PifId id, uint32_t bitrate, uint32_t data_bitr
 	if (!pifRingData_Init(&p_owner->__rx_queue, PIF_ID_AUTO, sizeof(PifCanFrame), rx_count)) goto fail;
 	if (!pifRingData_Init(&p_owner->__tx_queue, PIF_ID_AUTO, sizeof(PifCanFrame), tx_count)) goto fail;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_bitrate = bitrate;
 	p_owner->_data_bitrate = data_bitrate ? data_bitrate : bitrate;
 	p_owner->_bus_state = CBS_ERROR_ACTIVE;

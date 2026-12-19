@@ -400,8 +400,7 @@ BOOL pifModbusAsciiSlave_Init(PifModbusAsciiSlave *p_owner, PifId id, uint8_t my
 	p_owner->parent.__p_buffer = p_owner->__buffer;
     p_owner->__timeout_ms = PIF_MODBUS_SLAVE_TIMEOUT;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     return TRUE;
 }
 

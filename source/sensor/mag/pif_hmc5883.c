@@ -206,8 +206,7 @@ BOOL pifHmc5883_Init(PifHmc5883 *p_owner, PifId id, PifI2cPort *p_i2c, PifContex
     if (!p_device) return FALSE;
     p_owner->_p_device = &p_device->parent;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->scale[AXIS_X] = 1.0f;
 	p_owner->scale[AXIS_Y] = 1.0f;
 	p_owner->scale[AXIS_Z] = 1.0f;

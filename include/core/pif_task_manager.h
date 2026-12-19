@@ -330,6 +330,44 @@ void pifTaskManager_Remove(PifTask *p_task);
  */
 int pifTaskManager_Count();
 
+#if PIF_CORE_COUNT > 1
+
+/**
+ * @brief Chooses the core that pifTaskManager_Add() creates into, so that a module's _Init() can place
+ *        its task on another core without taking a core argument (docs/specs/pif-multicore.md 4.5).
+ *
+ * Creation only. Call it around the _Init() calls of the startup, before the loops run; once a loop is
+ * running, which core owns a task is settled and must not change (5.4). It affects the calling core only.
+ *
+ * @param core Core the next tasks belong to, 0 to PIF_CORE_COUNT - 1.
+ * @return TRUE on success, FALSE with pif_error set to E_INVALID_PARAM for a core that does not exist.
+ */
+BOOL pifTaskManager_SetTarget(uint8_t core);
+
+/**
+ * @brief The core pifTaskManager_Add() currently creates into on this core.
+ * @return Core number, 0 to PIF_CORE_COUNT - 1.
+ */
+uint8_t pifTaskManager_GetTarget();
+
+/**
+ * @brief Reads the load another core last published (docs/specs/pif-multicore.md 6.2).
+ *
+ * Placing tasks is a decision a person makes, since the design balances nothing by itself, so the
+ * numbers that decision rests on have to be visible from wherever the command console is. Each core
+ * refreshes its slot as its one second window closes; this takes a consistent copy of one.
+ *
+ * Compare window_end_us with the reader's own time before trusting the rest: a core that has stopped
+ * leaves its last numbers in place, and only the age of the window says so.
+ *
+ * @param core Core to read, 0 to PIF_CORE_COUNT - 1.
+ * @param p_stat Where the copy goes.
+ * @return TRUE on success, FALSE with pif_error set otherwise.
+ */
+BOOL pifTaskManager_GetCoreStat(uint8_t core, PifCoreStat *p_stat);
+
+#endif
+
 /**
  * @brief Gets the task whose loop is running.
  * @return The task, or NULL outside a loop.

@@ -192,8 +192,7 @@ BOOL pifDotMatrix_Init(PifDotMatrix* p_owner, PifId id, uint16_t col_size, uint1
 		goto fail;
 	}
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     p_owner->__bt.led = ON;
     p_owner->__act_display = act_display;
     p_owner->__frame_period_1ms = PIF_DOT_MATRIX_FRAME_PERIOD;

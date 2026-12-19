@@ -331,8 +331,7 @@ BOOL pifI2cPort_Init(PifI2cPort *p_owner, PifId id, uint8_t device_count)
 
     memset(p_owner, 0, sizeof(PifI2cPort));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     if (!pifObjArray_Init(&p_owner->__devices, sizeof(PifI2cDevice), device_count, NULL)) goto fail;
     return TRUE;
 

@@ -80,8 +80,7 @@ BOOL pifPwmGen_Init(PifPwmGen* p_owner, PifId id, PifTimerManager* p_timer_manag
 	if (!p_owner->__p_timer) return FALSE;
 	pifTimer_AttachEvtFinish(p_owner->__p_timer, _evtFinish, p_owner, TRUE);
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->__act_pwm = act_pwm;
 	return TRUE;
 }

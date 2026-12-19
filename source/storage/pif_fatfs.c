@@ -150,9 +150,10 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
  */
 DWORD get_fattime(void)
 {
-	// pif_sigTimer1ms() keeps the clock, so it is volatile. It is copied in one go, which C++ will not do
-	// from a volatile lvalue, hence the cast: a date stamp is not worth a critical section.
-	PifDateTime now = *(const PifDateTime *)&pif_datetime;
+	// One reading of the clock, which with more than one core another core may be in the middle of (3.3).
+	PifDateTime now;
+
+	pif_GetDateTime(&now, NULL);
 
 	return ((DWORD)(now.year + 2000 - 1980) << 25) | ((DWORD)now.month << 21) | ((DWORD)now.day << 16) |
 			((DWORD)now.hour << 11) | ((DWORD)now.minute << 5) | ((DWORD)now.second >> 1);

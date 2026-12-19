@@ -133,8 +133,7 @@ BOOL pifMenuControl_Init(PifMenuControl *p_owner, PifId id, const PifMenuControl
 
 	memset(p_owner, 0, sizeof(PifMenuControl));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_p_table = p_table;
 	p_owner->_count = count;
 	p_owner->_home = home;

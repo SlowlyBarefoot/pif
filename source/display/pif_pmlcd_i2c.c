@@ -99,8 +99,7 @@ BOOL pifPmlcdI2c_Init(PifPmlcdI2c *p_owner, PifId id, PifI2cPort *p_port, uint8_
 
 	memset(p_owner, 0, sizeof(PifPmlcdI2c));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_device = pifI2cPort_AddDevice(p_port, PIF_ID_AUTO, addr, p_context);
 	if (!p_device) goto fail;
 	p_owner->_p_device = &p_device->parent;

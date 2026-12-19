@@ -145,8 +145,7 @@ BOOL pifJoystick_Init(PifJoystick *p_owner, PifId id, int16_t raw_min, int16_t r
 
 	memset(p_owner, 0, sizeof(PifJoystick));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_control_period_1ms = PIF_JOYSTICK_CONTROL_PERIOD;
 #ifdef PIF_USE_JOYSTICK_KEY_HOOK
 	p_owner->_repeat_delay1ms = PIF_JOYSTICK_DEFAULT_REPEAT_DELAY;

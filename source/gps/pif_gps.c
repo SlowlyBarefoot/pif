@@ -421,8 +421,7 @@ BOOL pifGps_Init(PifGps *p_owner, PifId id)
 
     memset(p_owner, 0, sizeof(PifGps));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	return TRUE;
 }
 

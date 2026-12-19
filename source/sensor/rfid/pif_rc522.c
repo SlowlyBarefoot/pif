@@ -245,8 +245,7 @@ BOOL pifRc522_Config(PifRc522 *p_owner, PifId id, const char *name)
 	if (!p_owner->_p_task) return FALSE;
 	p_owner->_p_task->name = name ? name : "RC522";
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	return TRUE;
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "core/pif_log.h"
 #include "core/pif_ring_buffer.h"
+#include "core/pif_ring_record.h"
 #include "core/pif_task_manager.h"
 
 #include <ctype.h>
@@ -11,8 +12,17 @@
 
 // The print functions, the log buffer and the outputs, with an optional command line.
 
-#define PREFIX_LINE_SIZE	10		// "\nSS.mmm X "
-#define PREFIX_SIZE			48		// The time line of 25 bytes, the line prefix and the terminator
+#if PIF_CORE_COUNT > 1
+	// The core the line was made on goes right after the type character, where a reader of the merged
+	// output needs it and where a parser already looks (docs/specs/pif-multicore.md 7.2). A single core
+	// build prints what it always did, to the character.
+	#define PREFIX_CORE_SIZE	1
+#else
+	#define PREFIX_CORE_SIZE	0
+#endif
+
+#define PREFIX_LINE_SIZE	(10 + PREFIX_CORE_SIZE)		// "\nSS.mmm X " with the core after X
+#define PREFIX_SIZE			(48 + PREFIX_CORE_SIZE)		// The time line of 25 bytes, the line prefix and the terminator
 
 // A piece of the log buffer: type, prefix length and text length, then the prefix and the text.
 #define PIECE_HEADER		3
@@ -98,6 +108,51 @@ static uint8_t s_minute = 255;
 static char s_piece[PREFIX_SIZE + TEXT_CHUNK + 2];	// The piece an output is being given
 
 static const char type_ch[] = { 'I', 'W', 'E', 'C' };
+
+#if PIF_CORE_COUNT > 1
+
+// One core prints the log (docs/specs/pif-multicore.md 7.2, model L1). Every other core puts its lines in a
+// ring of its own and that core takes them out, so the scratch buffer above and the reading of the clock
+// stay where they always were: on one core. PIF_LOG_CORE says which; its default is in pif_log.h, where
+// pifCollectSignal can read it to put its own consumer on the same core (7.1). PIF_LOG_CORE_RING_SIZE is
+// there for the same reason: what reports the ring has to be able to say how large it is.
+
+#define LOG_REMOTES				(PIF_CORE_COUNT - 1)
+#define LOG_REMOTE_IDX(CORE)	((CORE) < PIF_LOG_CORE ? (CORE) : (CORE) - 1)
+#define LOG_REMOTE_CORE(IDX)	((IDX) < PIF_LOG_CORE ? (IDX) : (IDX) + 1)
+
+// The head of a line waiting to cross. The time is taken where the line is made, not where it is printed
+// (5.7 (5)), so the merged output stands in the order things happened rather than the order they drained.
+//
+// kind comes first and is never zero: that is how pifRingRecord tells a record from the filler it leaves at
+// the end of the buffer. A type of LT_NONE is zero, so the type cannot do that job.
+#define LOG_REMOTE_KIND		0x4CU		// 'L'
+
+typedef struct StPifLogRemote
+{
+	uint8_t kind;				// LOG_REMOTE_KIND
+	uint8_t type;
+	uint8_t length;				// Bytes of text after this head, without a terminator
+	uint8_t __pad;
+	uint32_t timer1us;			// Shared 1 us source (3.1): what the merge orders by
+	PifDateTime datetime;		// What the prefix is made of, read as one value (3.3)
+	uint16_t ms;
+} PifLogRemote;
+
+// The ring is given align 4, so each record takes a multiple of four and the next one starts aligned.
+#define LOG_REMOTE_SIZE(LEN)	((sizeof(PifLogRemote) + (LEN) + 3) & ~(size_t)3)
+
+// Both cross the boundary, so the port places them: uncached or coherent in hardware (9.1).
+PIF_SHARED static PifRingRecord s_remote_ring[LOG_REMOTES];
+PIF_SHARED static union
+{
+	uint32_t __align;			// pifRingRecord_Init() is given align 4: the fields are read where they lie
+	uint8_t data[PIF_LOG_CORE_RING_SIZE];
+} s_remote_buffer[LOG_REMOTES];
+
+static PifTaskTimer *s_p_remote_timer;
+
+#endif	// PIF_CORE_COUNT > 1
 
 
 static uint32_t _dist(uint32_t to, uint32_t from)
@@ -351,7 +406,7 @@ int pifLog_CmdPrintVersion(int argc, char *argv[], const struct StPifLogCmdEntry
 int pifLog_CmdDate(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry)
 {
 	unsigned long value[3];
-	uint32_t state;
+	uint16_t ms;
 	int n;
 	PifDateTime dt;
 
@@ -365,10 +420,8 @@ int pifLog_CmdDate(int argc, char *argv[], const struct StPifLogCmdEntry *p_entr
 		if (value[0] > 99 && value[0] < 2000) return PIF_LOG_CMD_INVALID_ARG;
 		// The clock as it runs now, so that what is not given keeps going. The sub-second is pif_timer1ms:
 		// pif_datetime.millisecond is only what the clock was last set with and does not move.
-		state = pif_IrqDisable();
-		dt = pif_datetime;
-		dt.millisecond = pif_timer1ms;
-		pif_IrqRestore(state);
+		pif_GetDateTime(&dt, &ms);
+		dt.millisecond = ms;
 		dt.year = (uint8_t)(value[0] < 100 ? value[0] : value[0] - 2000);
 		dt.month = (uint8_t)value[1];
 		dt.day = (uint8_t)value[2];
@@ -385,9 +438,7 @@ int pifLog_CmdDate(int argc, char *argv[], const struct StPifLogCmdEntry *p_entr
 
 	// One reading of the lot: the 1ms tick may roll a second, or a day, between two fields, and the order the
 	// arguments of a call are read in is the compiler's to choose.
-	state = pif_IrqDisable();
-	dt = pif_datetime;
-	pif_IrqRestore(state);
+	pif_GetDateTime(&dt, NULL);
 	pifLog_Printf(LT_NONE, "Date: %04u/%02u/%02u %02u:%02u:%02u\n", 2000 + dt.year, dt.month, dt.day,
 			dt.hour, dt.minute, dt.second);
 	return PIF_LOG_CMD_NO_ERROR;
@@ -1058,21 +1109,16 @@ static void _printLog(PifLogType type, const char *p_prefix, const char *p_text)
 }
 
 // Writes into p_buf what goes before the text of a line of this type, and returns its length.
-static int _makePrefix(PifLogType type, char *p_buf)
+// The time is given rather than read here, so that a line another core made carries the moment it was made
+// and not the moment it was printed (multicore 7.2).
+static int _makePrefixAt(PifLogType type, const PifDateTime *p_now, uint16_t ms, int core, char *p_buf)
 {
-	PifDateTime now;
-	uint16_t ms;
-	uint32_t state;
+	PifDateTime now = *p_now;
 	int offset = 0;
 
+	(void)core;
 	p_buf[0] = 0;
 	if (type < LT_INFO || type > LT_COMM) return 0;
-
-	// One reading of the clock: the 1ms tick may roll a second, or a day, between two of the fields.
-	state = pif_IrqDisable();
-	now = pif_datetime;
-	ms = pif_timer1ms;
-	pif_IrqRestore(state);
 
 	// The first line of a minute brings the time line: the date and the time of day, so a log read later or
 	// kept in a file says which day and which minute its lines are of. A board whose clock nothing has set
@@ -1104,10 +1150,139 @@ static int _makePrefix(PifLogType type, char *p_buf)
 	offset += pif_DecToString(p_buf + offset, (uint32_t)ms, 3);
 	p_buf[offset++] = ' ';
 	p_buf[offset++] = type_ch[type - LT_INFO];
+#if PIF_CORE_COUNT > 1
+	p_buf[offset++] = (char)('0' + core);
+#endif
 	p_buf[offset++] = ' ';
 	p_buf[offset] = 0;
 	return offset;
 }
+
+static int _makePrefix(PifLogType type, char *p_buf)
+{
+	PifDateTime now;
+	uint16_t ms = 0;
+
+	// One reading of the clock: the 1ms tick may roll a second, or a day, between two of the fields, and
+	// with more than one core the tick is not this core's to stop (3.3).
+	pif_GetDateTime(&now, &ms);
+	return _makePrefixAt(type, &now, ms, PIF_CORE_ID(), p_buf);
+}
+
+#if PIF_CORE_COUNT > 1
+
+// A line made on a core that does not own the log. The text is formatted here, where the arguments are, and
+// the time is taken here, where the line happened. Nothing else is done on this side: no prefix, no scratch
+// buffer, no sink.
+static void _putRemote(PifLogType type, const char *p_text)
+{
+	PifRingRecord *p_ring = &s_remote_ring[LOG_REMOTE_IDX(PIF_CORE_ID())];
+	PifLogRemote head;
+	size_t length = strlen(p_text);
+
+	if (!p_ring->_size) return;			// pifLog_Init() has not run on the core that owns the log
+	if (length > 255) length = 255;
+
+	head.kind = LOG_REMOTE_KIND;
+	head.__pad = 0;
+	head.timer1us = (*pif_act_timer1us)();
+	pif_GetDateTime(&head.datetime, &head.ms);
+	head.type = (uint8_t)type;
+	head.length = (uint8_t)length;
+
+	// The record appears whole or not at all, which is what lets the other core read it without a lock
+	// (5.7 (2)). This core is the only producer of this ring, so nothing has to be held.
+	pifRingRecord_Account(p_ring, pifRingRecord_Put(p_ring, (uint32_t)LOG_REMOTE_SIZE(length), 0,
+			&head, sizeof(head), p_text, (uint16_t)length, NULL, 0) >= 0);
+	PIF_MEM_BARRIER();
+}
+
+// Takes the oldest line of the other cores and prints it, on the core that owns the log.
+//
+// Unlike the merge of 7.1 this does not wait for every ring to have something in it. A watermark is right
+// for a recording that is read afterwards; here a person is watching the output, and holding one core's
+// line until another core happens to log would stop the log for as long as that core stays quiet. Lines of
+// one core keep their order among themselves, and the core digit in the prefix says where each came from.
+static BOOL _drainRemote(PifContext *p_context)
+{
+	char text[TEXT_CHUNK + 1];
+	char prefix[PREFIX_SIZE];
+	BOOL worked = FALSE;
+	int budget;
+
+	(void)p_context;
+	PIF_MEM_BARRIER();
+	for (budget = DRAIN_BUDGET; budget > 0; budget--) {
+		const PifLogRemote *p_head = NULL;
+		const PifLogRemote *p_rec;
+		int oldest = -1;
+		int i;
+
+		for (i = 0; i < LOG_REMOTES; i++) {
+			p_rec = (const PifLogRemote *)pifRingRecord_Peek(&s_remote_ring[i]);
+			if (!p_rec) continue;
+			// Unsigned subtraction, so the comparison holds across the 32-bit wrap (5.7 (5)).
+			if (!p_head || (int32_t)(p_rec->timer1us - p_head->timer1us) < 0) {
+				p_head = p_rec;
+				oldest = i;
+			}
+		}
+		if (oldest < 0) break;
+
+		memcpy(text, (const char *)(p_head + 1), p_head->length);
+		text[p_head->length] = 0;
+		_makePrefixAt((PifLogType)p_head->type, &p_head->datetime, p_head->ms, LOG_REMOTE_CORE(oldest),
+				prefix);
+		_printLog((PifLogType)p_head->type, prefix, text);
+		pifRingRecord_Pop(&s_remote_ring[oldest]);
+		worked = TRUE;
+	}
+	return worked;
+}
+
+static uint32_t _remoteRecordSize(const uint8_t *p_record)
+{
+	return (uint32_t)LOG_REMOTE_SIZE(((const PifLogRemote *)p_record)->length);
+}
+
+// The rings belong to the core that owns the log: it sets them up and it is the only reader. The producers
+// find _size at zero until then and drop their lines, which is the right answer for a line made before the
+// log exists.
+static BOOL _initRemote()
+{
+	int i;
+
+	if (PIF_CORE_ID() != PIF_LOG_CORE) return TRUE;
+
+	for (i = 0; i < LOG_REMOTES; i++) {
+		if (!pifRingRecord_Init(&s_remote_ring[i], s_remote_buffer[i].data, PIF_LOG_CORE_RING_SIZE,
+				_remoteRecordSize, 4)) return FALSE;
+	}
+	PIF_MEM_BARRIER();
+
+	// There is no doorbell to count on, so the log core looks at the rings at the start of every pass. The
+	// contract of a timer callback is made for this: it costs nothing on the passes that find them empty,
+	// and only the passes that did work count towards the load (5.5, method 2).
+	if (!s_p_remote_timer) {
+		s_p_remote_timer = pifTaskManager_AddTimer(_drainRemote, NULL);
+		if (!s_p_remote_timer) return FALSE;
+	}
+	return TRUE;
+}
+
+uint32_t pifLog_RemoteLost(uint8_t core)
+{
+	if (core >= PIF_CORE_COUNT || core == PIF_LOG_CORE) return 0UL;
+	return s_remote_ring[LOG_REMOTE_IDX(core)]._lost;
+}
+
+uint32_t pifLog_RemotePeak(uint8_t core)
+{
+	if (core >= PIF_CORE_COUNT || core == PIF_LOG_CORE) return 0UL;
+	return s_remote_ring[LOG_REMOTE_IDX(core)]._peak;
+}
+
+#endif	// PIF_CORE_COUNT > 1
 
 BOOL pifLog_Init()
 {
@@ -1116,6 +1291,9 @@ BOOL pifLog_Init()
 	s_log.enable = TRUE;
 #ifdef PIF_LOG_COMMAND
 	if (!_addTask()) return FALSE;
+#endif
+#if PIF_CORE_COUNT > 1
+	if (!_initRemote()) return FALSE;
 #endif
    	return TRUE;
 }
@@ -1259,6 +1437,13 @@ void pifLog_Print(PifLogType type, const char* p_string)
 {
 	char prefix[PREFIX_SIZE];
 
+#if PIF_CORE_COUNT > 1
+	// Another core's line crosses as text and a time, and the core that owns the log makes the prefix (7.2).
+	if (PIF_CORE_ID() != PIF_LOG_CORE) {
+		_putRemote(type, p_string);
+		return;
+	}
+#endif
 	_makePrefix(type, prefix);
 	_printLog(type, prefix, p_string);
 }
@@ -1268,9 +1453,21 @@ void pifLog_Printf(PifLogType type, const char* p_format, ...)
 	va_list data;
 	char prefix[PREFIX_SIZE];
     char tmp_buf[PIF_LOG_LINE_SIZE];
+	int size;
+
+#if PIF_CORE_COUNT > 1
+	// The formatting is done here, where the arguments are: only the text travels (7.2).
+	if (PIF_CORE_ID() != PIF_LOG_CORE) {
+		va_start(data, p_format);
+		pif_PrintFormat(tmp_buf, PIF_LOG_LINE_SIZE - PREFIX_LINE_SIZE, &data, p_format);
+		va_end(data);
+		_putRemote(type, tmp_buf);
+		return;
+	}
+#endif
 
 	// The line, the prefix included, is still cut at PIF_LOG_LINE_SIZE.
-	int size = _makePrefix(type, prefix) ? PIF_LOG_LINE_SIZE - PREFIX_LINE_SIZE : PIF_LOG_LINE_SIZE;
+	size = _makePrefix(type, prefix) ? PIF_LOG_LINE_SIZE - PREFIX_LINE_SIZE : PIF_LOG_LINE_SIZE;
 
 	va_start(data, p_format);
 	pif_PrintFormat(tmp_buf, size, &data, p_format);

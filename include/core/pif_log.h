@@ -303,6 +303,48 @@ void pifLog_Print(PifLogType type, const char* p_string);
  */
 void pifLog_Printf(PifLogType type, const char* p_format, ...);
 
+#if PIF_CORE_COUNT > 1
+
+/// The core that owns the log device and prints every line (docs/specs/pif-multicore.md 7.2). Every other
+/// core formats its line, puts it in a ring and returns. Which core holds the UART is the board's to say,
+/// not pif's, so this has no reason to be core 0 (2.2) -- but every image has to name the same one, and a
+/// pifCollectSignal whose dump leaves through the log has to be consumed here too (7.1).
+#ifndef PIF_LOG_CORE
+	#define PIF_LOG_CORE			0
+#endif
+
+/// Bytes a core that does not own the log keeps its lines in until that core takes them out. There is no
+/// back pressure, so this size is the only defence: a line that finds no room is dropped and counted by
+/// pifLog_RemoteLost() (5.7 (3)(4)). It is here rather than in pif_log.c because an application that
+/// reports the ring has to be able to say how large it is.
+#ifndef PIF_LOG_CORE_RING_SIZE
+	#define PIF_LOG_CORE_RING_SIZE	512
+#endif
+
+/**
+ * @brief Lines a core lost because its ring to the log was full (docs/specs/pif-multicore.md 5.7 (3)).
+ *
+ * A line that found no room is dropped rather than held: making the caller wait would turn a log into a
+ * channel that can stop a core. The count is what says it happened, so put it where the log is read.
+ *
+ * @param core Core to ask about. The core that owns the log always answers 0: its lines take no ring.
+ * @return Lines lost since the start.
+ */
+uint32_t pifLog_RemoteLost(uint8_t core);
+
+/**
+ * @brief The most bytes a core's ring to the log has ever held (5.7 (4)).
+ *
+ * There is no back pressure, so the size of the ring is the only defence, and it is sized from this rather
+ * than guessed. Read it after a run that logs as hard as the application ever will.
+ *
+ * @param core Core to ask about.
+ * @return Bytes at the high water mark, or 0 for the core that owns the log.
+ */
+uint32_t pifLog_RemotePeak(uint8_t core);
+
+#endif
+
 /**
  * @brief Hands the outputs what they can take of the log buffer right now, as the task of the log does.
  *        Kept for the code written before the task did it.

@@ -227,8 +227,7 @@ BOOL pifServo_Init(PifServo *p_owner, PifId id, uint8_t count, uint16_t period_m
 		p_channel->_angle = PIF_SERVO_DEFAULT_MIN_ANGLE;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	// TM_EXTERNAL: it sleeps while nothing moves, and asks for the next update by its return value while
 	// something does.

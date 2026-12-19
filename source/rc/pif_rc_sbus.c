@@ -191,8 +191,7 @@ BOOL pifRcSbus_Init(PifRcSbus* p_owner, PifId id)
 
 	memset(p_owner, 0, sizeof(PifRcSbus));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+    p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._channel_count = PIF_SBUS_CHANNEL_COUNT;
 	p_owner->parent._failsafe = TRUE;
 	p_owner->parent._max_frame_period = SBUS_MAX_FRAME_PERIOD;

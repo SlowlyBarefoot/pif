@@ -56,8 +56,7 @@ BOOL pifQuadEncoder_Init(PifQuadEncoder *p_owner, PifId id, PifQuadEncoderResolu
 
 	memset(p_owner, 0, sizeof(PifQuadEncoder));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_resolution = resolution;
 	return TRUE;
 }

@@ -3,12 +3,7 @@
 
 // Task lifecycle and scheduling state transitions.
 
-extern PifTask *g_task_cutin;
-
-#ifdef PIF_USE_TASK_REALTIME
-extern PifTask *g_realtime_task;
-extern uint32_t g_realtime_late;
-#endif
+// g_task_cutin, g_realtime_task and g_realtime_late come from pif_task.h now: one of each per core.
 
 
 // Judged against the reading the scheduler took at the start of the pass rather than a new one.
@@ -44,9 +39,18 @@ static void _triggerBefore(PifTask *p_task, uint32_t now, uint32_t delay)
 
 void pifTask_Init(PifTask* p_owner, PifId id)
 {
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    // pif_GetId takes from this core's counter and its range is its own, so the RMW needs no atomic (4.4).
+    p_owner->_id = pif_GetId(id);
 }
+
+#if PIF_CORE_COUNT > 1
+
+BOOL pifTask_IsMine(PifTask *p_owner)
+{
+	return p_owner && p_owner->__core == PIF_CORE_ID();
+}
+
+#endif
 
 BOOL pifTask_CheckParam(PifTaskMode* p_mode, uint32_t period)
 {
@@ -178,6 +182,12 @@ BOOL pifTask_SetTrigger(PifTask* p_owner, uint32_t delay)
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
+	// Writing the trigger of another core's task is a data race on __trigger_delay and publishes
+	// __trigger with no barrier before it (multicore 5.4). Use a doorbell instead (5.5).
+	if (!pifTask_IsMine(p_owner)) {
+		pif_error = E_WRONG_CORE;
+		return FALSE;
+	}
 
 	p_owner->__trigger_time = (*pif_act_timer1us)();
 	p_owner->__trigger = TRUE;
@@ -189,6 +199,11 @@ BOOL pifTask_SetCutinTrigger(PifTask *p_owner)
 {
 	if (!p_owner) {
 		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	// g_task_cutin is per core, so a cut-in across cores has no meaning to begin with (5.4).
+	if (!pifTask_IsMine(p_owner)) {
+		pif_error = E_WRONG_CORE;
 		return FALSE;
 	}
 
@@ -213,11 +228,20 @@ void pifTask_CancelTrigger(PifTask *p_owner)
 
 void pifTask_Pause(PifTask *p_owner)
 {
+	// A void return leaves pif_error as the only trace, so that is where the refusal is written (8.2).
+	if (!pifTask_IsMine(p_owner)) {
+		pif_error = E_WRONG_CORE;
+		return;
+	}
 	p_owner->_pause = TRUE;
 }
 
 void pifTask_Resume(PifTask *p_owner)
 {
+	if (!pifTask_IsMine(p_owner)) {
+		pif_error = E_WRONG_CORE;
+		return;
+	}
 #ifdef PIF_USE_TASK_STATISTICS
 	// The first release after a pause is late by the pause, which says nothing about the scheduler.
 	if (p_owner->_pause) p_owner->__skip_delay = TRUE;

@@ -189,8 +189,7 @@ BOOL pifDps310_Config(PifDps310* p_owner, PifId id)
 
 	if (!pifDps310_SensorOperatingMode(p_owner, DPS310_MEAS_CTRL_CONT_PRS_TMP)) return FALSE;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
     return TRUE;
 }
 

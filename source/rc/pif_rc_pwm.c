@@ -72,8 +72,7 @@ BOOL pifRcPwm_Init(PifRcPwm* p_owner, PifId id, uint8_t channel_count)
 	}
 	p_owner->__p_channel = (uint16_t*)(p_owner->__p_rising + channel_count);
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+    p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._channel_count = channel_count;
 	p_owner->parent._failsafe = FALSE;
 	p_owner->parent._max_frame_period = PIF_RC_PWM_DEFAULT_TIMEOUT_MS;

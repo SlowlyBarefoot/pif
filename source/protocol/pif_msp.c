@@ -339,7 +339,7 @@ BOOL pifMsp_Init(PifMsp* p_owner, PifTimerManager* p_timer, PifId id)
     p_owner->__p_parser = p_owner;
     p_owner->__act_parsing = _parsingPacket;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
+    id = pif_GetId(id);
     p_owner->_id = id;
     return TRUE;
 

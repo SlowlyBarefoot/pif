@@ -218,6 +218,11 @@ struct StPifTask
 									///< or a change of the period
 #endif
 
+#if PIF_CORE_COUNT > 1
+	uint8_t __core;					///< Core that owns this task, filled in by pifTaskManager_Add()
+									///< from the creation target (docs/specs/pif-multicore.md 4.5, 8.2)
+#endif
+
 	// Private Event Function
 	PifEvtTaskLoop __evt_loop;
 };
@@ -292,6 +297,25 @@ BOOL pifTask_ChangeMode(PifTask* p_owner, PifTaskMode mode, uint32_t period);
  * @return TRUE on success, FALSE with pif_error set otherwise.
  */
 BOOL pifTask_ChangePeriod(PifTask* p_owner, uint32_t period);
+
+#if PIF_CORE_COUNT > 1
+
+/**
+ * @brief Whether the calling core owns the task (docs/specs/pif-multicore.md 8.2).
+ *
+ * The calls that change the state of a task check this and refuse with E_WRONG_CORE otherwise, because
+ * a task belongs to one core and its scheduler is the only writer of that state (5.4). The right way to
+ * release a task of another core is a doorbell, whose interrupt runs on the receiving core, so the
+ * pifTask_SetTrigger() it makes is a call by the owner and passes this check (5.5).
+ *
+ * @param p_owner Pointer to the target object instance.
+ * @return TRUE when this core owns it.
+ */
+BOOL pifTask_IsMine(PifTask *p_owner);
+
+#else
+	#define pifTask_IsMine(p_owner)		TRUE
+#endif
 
 /**
  * @brief Releases the task once after the delay. When the delay is over the release is due the
@@ -556,6 +580,25 @@ BOOL pifTaskTimeout_IsRunning(PifTaskTimeout *p_owner);
  * @return TRUE if it was running and has expired.
  */
 BOOL pifTaskTimeout_IsExpired(PifTaskTimeout *p_owner);
+
+
+/**
+ * Scheduler state that pif_task.c and pif_task_manager.c both reach, one of each per core
+ * (docs/specs/pif-multicore.md 4.3). Private to those two files; an application does not use them.
+ * They are declared here rather than extern in each .c so that the two cannot drift apart.
+ *
+ * The realtime task is now one per core, not one per system, which is what lets each core keep a
+ * release grid of its own that no other core's long task can push aside (6.1).
+ */
+extern PifTask *g_pif_task_cutin[PIF_CORE_COUNT];
+#define g_task_cutin	(g_pif_task_cutin[PIF_CORE_ID()])
+
+#ifdef PIF_USE_TASK_REALTIME
+	extern PifTask *g_pif_realtime_task[PIF_CORE_COUNT];
+	extern uint32_t g_pif_realtime_late[PIF_CORE_COUNT];
+	#define g_realtime_task	(g_pif_realtime_task[PIF_CORE_ID()])
+	#define g_realtime_late	(g_pif_realtime_late[PIF_CORE_ID()])
+#endif
 
 #ifdef __cplusplus
 }

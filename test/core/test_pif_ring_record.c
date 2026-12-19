@@ -5,9 +5,8 @@
 #include <string.h>
 
 
-// Only pif_ring_record.c is linked, so the globals normally defined in pif.c live here.
-PifError pif_error = E_SUCCESS;
-PifId pif_id = 1;
+// Only pif_ring_record.c is linked, so the core state normally defined in pif.c lives here.
+PifCore pif_core[PIF_CORE_COUNT] = { { .error = E_SUCCESS, .id = PIF_CORE_ID_FIRST(0) } };
 
 // Works regardless of NDEBUG, and reports where the failure happened.
 #define CHECK(COND) \

@@ -19,6 +19,24 @@
 #include "pif_conf.h"
 
 
+/**
+ * The five hooks of a multicore port, which pif_conf.h gives only on a port brought up on more than one
+ * core (docs/specs/pif-multicore.md 4.1). They come as one block on purpose: a port that sets
+ * PIF_CORE_COUNT and leaves the rest out stops at compile time instead of quietly running as one core.
+ */
+#ifndef PIF_CORE_COUNT
+	#define PIF_CORE_COUNT		1	///< Cores that run a scheduler of their own
+	#define PIF_CORE_ID()		0	///< This core's number, from 0
+	#define PIF_MEM_BARRIER()		///< Barrier between publishing to a shared ring and consuming from it
+	#define PIF_SHARED				///< Section attribute of the data cores share. Empty where none is needed
+	#define PIF_CACHE_LINE		0	///< Cache line in bytes, 0 where the cores have no data cache
+#endif
+
+#ifndef PIF_ASSERT
+	#define PIF_ASSERT(COND)		///< Optional debug check of the multicore rules. Empty costs nothing.
+#endif
+
+
 #define PIF_VERSION_MAJOR	0	///< Major version of PIF
 #define PIF_VERSION_MINOR	1	///< Minor version of PIF
 #define PIF_VERSION_PATCH	0	///< Patch version of PIF
@@ -69,7 +87,7 @@
 
 #define PIF_RAD		(PIF_PI / 180.0f)	///< Radians in one degree
 
-#define PIF_ID_AUTO			0x0000	///< Lets the module take the next free ID from pif_id
+#define PIF_ID_AUTO			0x0000	///< Lets the module take the next free ID of its core (pif_GetId)
 #define PIF_ID_USER(N)		(0x0100 + (N))	///< ID number N chosen by the application, apart from the automatic ones
 
 #define PIF_CHECK_ELAPSE_TIME_1MS(START, ELAPSE)	(pif_cumulative_timer1ms - (START) >= (ELAPSE))	///< TRUE when ELAPSE milliseconds have passed since START, a value of pif_cumulative_timer1ms
@@ -164,7 +182,8 @@ typedef enum EnPifError
 	E_IS_NOT_FORMATED			= 0x0F,	///< The storage is not formatted
 	E_RECEIVE_NACK				= 0x10,	///< The device answered with NACK
 	E_INVALID_ID				= 0x11,	///< The ID is not valid
-	E_ALREADY_ATTACHED			= 0x12	///< Already attached to something else
+	E_ALREADY_ATTACHED			= 0x12,	///< Already attached to something else
+	E_WRONG_CORE				= 0x13	///< The call came from a core that does not own the object
 } PifError;
 
 /**
@@ -266,22 +285,130 @@ typedef uint32_t (*PifActIrqDisable)();
  */
 typedef void (*PifActIrqRestore)(uint32_t state);
 
-extern PifError pif_error;	///< Error of the last function that failed
+/**
+ * @brief State a core keeps to itself (docs/specs/pif-multicore.md 4.2).
+ *
+ * Only the core it belongs to reads or writes it, so it stays in ordinary, cacheable memory. What another
+ * core has to read lives in PifCoreHandshake instead, which is why the two are not one struct: putting them
+ * together would force all of this into uncached PIF_SHARED memory on a part with a data cache.
+ *
+ * Use the macros below rather than the array. With PIF_CORE_COUNT of 1 the index is the constant 0 and folds
+ * away, so a single core target pays nothing.
+ */
+typedef struct StPifCore
+{
+	PifError error;				///< Error of the last function that failed on this core
+	PifId id;					///< Next ID this core gives for PIF_ID_AUTO
+	uint32_t timer1us;			///< Time in us at the start of the current task run, from pif_act_timer1us
+	PifPerformance performance;	///< Load and timing of this core's main loop
+#if PIF_CORE_COUNT > 1
+	uint16_t tick1ms;			///< Ticks this core has counted in the current second (3.2)
+	uint8_t tick1sec;			///< Seconds this core has counted in the current minute (3.2)
+#endif
+} PifCore;
+
+extern PifCore pif_core[PIF_CORE_COUNT];	///< State of each core, indexed by PIF_CORE_ID()
+
+/// First ID of core N (docs/specs/pif-multicore.md 4.4). The range names the core that creates an object,
+/// not the core that owns it: it is there to keep IDs unique, not to write ownership into them.
+#define PIF_CORE_ID_FIRST(N)	((PifId)(1 + (N) * (0x10000 / PIF_CORE_COUNT)))
+
+#define pif_error		(pif_core[PIF_CORE_ID()].error)			///< Error of the last function that failed
+#define pif_timer1us	(pif_core[PIF_CORE_ID()].timer1us)		///< Time in us at the start of the current task run
+#define pif_performance	(pif_core[PIF_CORE_ID()].performance)	///< Load and timing of the main loop
+
+/**
+ * @brief The ID an object is to carry: the one asked for, or the next free one for PIF_ID_AUTO.
+ *
+ * Every module's _Init() opens with "p_owner->_id = pif_GetId(id);". The counter belongs to the calling core
+ * and numbers its own range (PIF_CORE_ID_FIRST), so the read-modify-write needs no atomic even while
+ * another core is making objects of its own (docs/specs/pif-multicore.md 4.4).
+ *
+ * This is a call and not an lvalue macro like the three above, because "pif_id" is a name that ports and
+ * structures use for an ID of their own, and a macro of that name would rewrite every one of them.
+ *
+ * @param id PIF_ID_AUTO, or the ID the caller wants
+ * @return The ID to use
+ */
+PIF_STATIC_INLINE PifId pif_GetId(PifId id)
+{
+	return id == PIF_ID_AUTO ? pif_core[PIF_CORE_ID()].id++ : id;
+}
+
+#if PIF_CORE_COUNT > 1
+
+/**
+ * @brief What one core tells the others at startup (docs/specs/pif-multicore.md 4.2, 5.2).
+ *
+ * A union with a cache line so the slot of one core cannot share a line with the slot of another. The port
+ * places the array itself: PIF_SHARED has to land in memory that is uncached or coherent in hardware, and
+ * aligned to PIF_CACHE_LINE where there is a cache.
+ */
+typedef union UnPifCoreHandshake
+{
+	struct
+	{
+		volatile PifState state;	///< Whether this core's scheduler is ready to run
+		uint8_t core;				///< The number this core believes it has
+		uint32_t signature;			///< Signature of the shared contract: pif version and the macros that
+									///< change a layout crossing the boundary (2.2)
+		uint32_t timer1us;			///< pif_act_timer1us when it raised READY, to check the time source (5.2)
+	} v;
+#if PIF_CACHE_LINE > 0
+	uint8_t __line[PIF_CACHE_LINE];
+#endif
+} PifCoreHandshake;
+
+extern PifCoreHandshake pif_core_hs[PIF_CORE_COUNT];	///< Startup handshake of each core. Place it in PIF_SHARED.
+
+/// Signature every image has to agree on (5.2). Mix in what changes a layout that crosses the boundary.
+#define PIF_CORE_SIGNATURE	((uint32_t)((PIF_VERSION_MAJOR << 24) | (PIF_VERSION_MINOR << 16) | \
+							 (PIF_VERSION_PATCH << 8) | PIF_CORE_COUNT))
+
+/**
+ * @brief What one core tells the others about its load (docs/specs/pif-multicore.md 6.2).
+ *
+ * A slot, not a ring: what is wanted is the latest value, not every value, so one of these serves
+ * any number of readers and the core it belongs to stays its only writer. An odd version means a
+ * write is in progress; pifTaskManager_GetCoreStat() does the retry.
+ *
+ * window_end_us is there because the one second windows of the cores do not line up. Without it,
+ * putting the numbers of two cores side by side would compare the load of different moments. The
+ * 1 us source is shared (3.1), so the value compares across cores as it stands.
+ */
+typedef union UnPifCoreStat
+{
+	struct
+	{
+		volatile uint32_t version;	///< Odd while this core is writing
+		uint32_t window_end_us;		///< When these numbers were taken, on the shared 1 us source
+		uint32_t guard_lapse;		///< Realtime releases let through without the margin
+		uint16_t isr_load10;		///< Interrupt share of the last window, in tenths of a percent
+		uint8_t task_load;			///< Task share of the last window, in percent
+		uint8_t timer_load;			///< Timer callback share of the last window, in percent
+	} v;
+#if PIF_CACHE_LINE > 0
+	uint8_t __line[PIF_CACHE_LINE];
+#endif
+} PifCoreStat;
+
+extern PifCoreStat pif_core_stat[PIF_CORE_COUNT];	///< Load of each core. Place it in PIF_SHARED.
+
+/// Version of the time base slot: pif_datetime, pif_timer1ms, pif_timer1sec and pif_cumulative_timer1ms are
+/// one value (3.3). Odd while the core that owns the base is writing. Read it through pif_GetDateTime().
+extern volatile uint32_t pif_time_version;
+
+#endif	// PIF_CORE_COUNT > 1
 
 /// Stage set by pif_Init() and pif_Exit(). pif_sigTimer1ms() runs from PST_TIMER and pifTaskManager_Loop() from
 /// PST_RUNNING, so a timer interrupt or a main loop that starts before the setup is done needs no guard of its own.
 extern volatile PifState pif_state;
 
-extern uint32_t pif_timer1us;	///< Time in us at the start of the current task run, from pif_act_timer1us
 extern volatile uint16_t pif_timer1ms;	///< Millisecond in the current second, 0 to 999
 extern volatile uint32_t pif_timer1sec;	///< Seconds since pif_Init()
 extern volatile PifDateTime pif_datetime;	///< Date and time kept by pif_sigTimer1ms(), set with pif_SetDateTime()
 
 extern volatile uint32_t pif_cumulative_timer1ms;	///< Milliseconds since pif_Init(). Wraps around after about 49 days.
-
-extern PifPerformance pif_performance;	///< Load and timing of the main loop
-
-extern PifId pif_id;	///< Next ID given for PIF_ID_AUTO
 
 extern PifActTimer1us pif_act_timer1us;	///< 1 us timer given to pif_Init()
 
@@ -321,8 +448,96 @@ BOOL pif_Init(PifActTimer1us act_timer1us, PifActSetup act_port_setup, PifActSet
 /**
  * @brief Ends PIF: sets pif_state to PST_NONE, then removes every task, timer and idle callback from the task
  *        manager.
+ *
+ * With more than one core it clears only the calling core's scheduler, and before it does, it waits for the
+ * other cores to leave their loops (docs/specs/pif-multicore.md 5.3). Freeing while another core is still
+ * inside a task would pull the ground from under it. A core that does not stop within
+ * PIF_CORE_STOP_TIMEOUT_US leaves pif_error at E_TIMEOUT and the teardown goes on: by then that core has
+ * already failed, and hanging here would take the whole system with it.
  */
 void pif_Exit();
+
+#if PIF_CORE_COUNT > 1
+
+/**
+ * @brief Clears the handshake slots and takes the reading the other cores are judged against
+ *        (docs/specs/pif-multicore.md 5.2).
+ *
+ * pif_Init() calls it, before it raises pif_state and so before any other core can answer. A port does not
+ * call it: doing so after a core has already written its slot would wipe that answer, and the startup would
+ * then wait for a core that has in fact arrived.
+ */
+void pif_CoreBegin();
+
+/**
+ * @brief Tells the other cores that this core's scheduler is set up, writing its number, the
+ *        signature of the shared contract and its reading of pif_act_timer1us into its own slot.
+ *
+ * pifTaskManager_Loop() calls it again every PIF_CORE_HEARTBEAT_US, so neither the port nor the
+ * application needs a task for it. The reading is refreshed, which lets pif_CoreCheck() see a time
+ * source whose rate differs as well as one whose origin does, and makes the slot a sign of life: a
+ * core that has stopped running its loop stops refreshing it.
+ */
+void pif_CoreReady();
+
+/// How often pifTaskManager_Loop() refreshes this core's slot, in microseconds. Raise it on a core whose
+/// loop is tight and whose shared memory is uncached, lower it for a sharper sign of life.
+#ifndef PIF_CORE_HEARTBEAT_US
+	#define PIF_CORE_HEARTBEAT_US		1000UL
+#endif
+
+/**
+ * @brief The whole of what a core other than the first does before its loop (docs/specs/pif-multicore.md 5.2):
+ *        its own setups, its answer to the startup, and the wait for the startup's verdict.
+ *
+ * It is pif_Init() for that core, with the launch left to the port because only the chip knows how a core is
+ * started. The two setups are the same pair and run on this core: act_port_setup brings up its tick and its
+ * scheduler, act_app_setup adds what the application placed here.
+ *
+ * It waits for pif_Init() to raise pif_state before it touches anything, so it may be called the moment this
+ * core starts running. That covers both launch shapes: the first core handing this one an entry point, and
+ * every core coming out of reset into an entry point of its own and branching on PIF_CORE_ID().
+ *
+ * On FALSE this core's scheduler is torn down and its slot lowered, so the first core's pif_Exit() does not
+ * wait for a core that is never going to run.
+ *
+ * @param act_port_setup Sets up the port on this core. Runs first.
+ * @param act_app_setup Sets up the application on this core. NULL when there is none.
+ * @return TRUE when the startup raised PST_RUNNING, so this core may enter pifTaskManager_Loop(). FALSE when
+ *         a setup failed, or when the first core gave up and lowered pif_state instead.
+ */
+BOOL pif_InitCore(PifActSetup act_port_setup, PifActSetup act_app_setup);
+
+/// How long pif_Exit() waits for the other cores to leave their loops, in microseconds (5.3). Define it in
+/// pif_conf.h for a board whose tasks hold on longer than this.
+#ifndef PIF_CORE_STOP_TIMEOUT_US
+	#define PIF_CORE_STOP_TIMEOUT_US	100000UL
+#endif
+
+/**
+ * @brief Whether every other core has left its loop and torn its own scheduler down (5.3).
+ *
+ * pif_Exit() lowers pif_state, and each core sees that on its next pass through
+ * pifTaskManager_Loop(), clears its own tasks and timers, and lowers its own slot. Only once this
+ * answers TRUE is nothing shared still in use by a task.
+ *
+ * @return TRUE when every other core has stopped.
+ */
+BOOL pif_CoreStopped();
+
+/**
+ * @brief Checks every other core's slot before the startup raises PST_RUNNING (5.2).
+ *
+ * It catches a core that never started or that took a number already taken (E_INVALID_STATE,
+ * E_INVALID_ID), an image built against a different contract (E_WRONG_DATA), and a 1 us time
+ * source that is not shared by every core (E_WRONG_DATA), which chapter 3.1 requires and which
+ * nothing else would notice until the merged timestamps of chapter 7 were already wrong.
+ *
+ * @return TRUE when every other core answered and agreed, FALSE with pif_error set otherwise.
+ */
+BOOL pif_CoreCheck();
+
+#endif
 
 /**
  * @brief Advances the time base by 1 ms: pif_cumulative_timer1ms, pif_timer1ms, pif_timer1sec and pif_datetime.
@@ -337,6 +552,28 @@ void pif_sigTimer1ms();
  * @return TRUE on success. FALSE with E_INVALID_PARAM when p_datetime is NULL or a field is out of range.
  */
 BOOL pif_SetDateTime(const PifDateTime* p_datetime);
+
+/// How many times pif_GetDateTime() retries before it gives up on a time core that stopped mid-write.
+#ifndef PIF_TIME_READ_TRIES
+	#define PIF_TIME_READ_TRIES		8
+#endif
+
+/**
+ * @brief Reads pif_datetime and pif_timer1ms as one value.
+ *
+ * Reading the fields one by one can catch a second, or a day, rolling over between two of them and give a
+ * time that never was. Interrupts off was enough on one core; it does not stop the tick of another, so with
+ * more than one core the time base is published as a slot with a version and this retries until it has a
+ * copy nothing was writing (docs/specs/pif-multicore.md 3.3, 5.6).
+ *
+ * @param p_datetime Where the date and time go.
+ * @param p_timer1ms Where the milliseconds of the current second go, or NULL.
+ * @return TRUE on success. FALSE with E_INVALID_PARAM for a NULL p_datetime, or E_TIMEOUT when the slot was
+ *         being written for PIF_TIME_READ_TRIES reads in a row, which means the core that owns the time base
+ *         stopped in the middle of one. Even then the last reading is left in p_datetime, so a caller that
+ *         only wants to print a time may ignore the answer.
+ */
+BOOL pif_GetDateTime(PifDateTime *p_datetime, uint16_t *p_timer1ms);
 
 /**
  * @brief Waits for the requested time with the CPU held. Nothing else runs meanwhile, so the whole

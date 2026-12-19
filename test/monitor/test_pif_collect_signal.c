@@ -21,6 +21,16 @@
 
 static BOOL s_failed;
 
+#if PIF_CORE_COUNT > 1
+// What core/mc/pif_conf.h points PIF_CORE_ID() at: one thread plays both cores, turn by turn.
+static int s_core;
+
+int mcCoreId(void)
+{
+    return s_core;
+}
+#endif
+
 // pif_log.c is not linked: these keep the VCD output, and can refuse lines the way a full
 // transmit buffer does.
 static char s_log[LOG_SIZE];
@@ -202,7 +212,7 @@ static BOOL _captureOverflow(PifCollectSignalOverflow overflow)
     int i;
 
     _resetLog();
-    if (!pifCollectSignal_InitStatic("top", NULL, 0, 4 * CS_RECORD_SIZE + 1, s_buffer)) return FALSE;
+    if (!pifCollectSignal_InitStatic("top", NULL, 0, PIF_CORE_COUNT * (4 * CS_RECORD_SIZE + 1), s_buffer)) return FALSE;
     if (!pifCollectSignal_ChangeOverflow(overflow)) return FALSE;
     memset(&s_clk, 0, sizeof(s_clk));
     if (!pifCollectSignal_AddChannel(&s_clk, "clk", PIF_ID_AUTO, CSVT_WIRE, 1, 0)) return FALSE;
@@ -261,8 +271,9 @@ static void testOverflowKeepLast()
 
 static void testBufferSize()
 {
-    CHECK(!pifCollectSignal_InitStatic("top", NULL, 0, 2 * CS_RECORD_SIZE, s_buffer));
-    CHECK(pifCollectSignal_InitStatic("top", NULL, 0, 2 * CS_RECORD_SIZE + 1, s_buffer));
+    // The size is split among the cores, so the least is a share of it, not the whole (7.1).
+    CHECK(!pifCollectSignal_InitStatic("top", NULL, 0, PIF_CORE_COUNT * (2 * CS_RECORD_SIZE), s_buffer));
+    CHECK(pifCollectSignal_InitStatic("top", NULL, 0, PIF_CORE_COUNT * (2 * CS_RECORD_SIZE + 1), s_buffer));
     CHECK(!pifCollectSignal_ChangeOverflow((PifCollectSignalOverflow)2));
     pifCollectSignal_Clear();
 }
@@ -578,6 +589,55 @@ static void testBackend()
     pifCollectSignal_Clear();
 }
 
+#if PIF_CORE_COUNT > 1
+// 7.1: pifCollectSignal_Put() may be called from any core, and each core puts its changes in a
+// buffer of its own, while PIF_COLLECT_SIGNAL_CORE takes them all out. The transfer task is made by
+// the init and taken down by pifCollectSignal_Clear(), and pifTaskManager_Remove() refuses a task of
+// another core (8.2), so the init is that core's to call.
+static void testConsumerCore()
+{
+    int passes;
+
+    _resetLog();
+
+    // Anywhere else it fails, and leaves no task behind to be stranded.
+    s_core = PIF_COLLECT_SIGNAL_CORE + 1;
+    CHECK(!pifCollectSignal_InitStatic("top", NULL, 0, sizeof(s_buffer), s_buffer));
+    CHECK(pif_error == E_WRONG_CORE);
+    CHECK(!s_collect_signal.p_task);
+
+    s_core = PIF_COLLECT_SIGNAL_CORE;
+    CHECK(pifCollectSignal_InitStatic("top", NULL, 0, sizeof(s_buffer), s_buffer));
+    CHECK(_addChannels());
+
+    // The capture of _runCapture(), with every change put in from the core that owns none of this.
+    pif_cumulative_timer1ms = 100;
+    s_core = PIF_COLLECT_SIGNAL_CORE + 1;
+    pifCollectSignal_Put(&s_clk, 1);
+    s_core = PIF_COLLECT_SIGNAL_CORE;
+    pifCollectSignal_Start();
+    s_core = PIF_COLLECT_SIGNAL_CORE + 1;
+    pifCollectSignal_Put(&s_clk, 0);
+    pif_cumulative_timer1ms = 103;
+    pifCollectSignal_Put(&s_bus, 0x1A);
+    pifCollectSignal_Put(&s_bus, 0x0A);
+    pifCollectSignal_PutReal(&s_temp, 1.5f);
+    pif_cumulative_timer1ms = 107;
+    pifCollectSignal_Put(&s_clk, 1);
+    pif_cumulative_timer1ms = 110;
+    s_core = PIF_COLLECT_SIGNAL_CORE;
+    pifCollectSignal_Stop();
+    CHECK(pifCollectSignal_GetDropCount() == 0);
+
+    // The owner reads them back: they crossed from the buffer of the core that put them in.
+    CHECK(pifCollectSignal_PrintLog());
+    passes = _printAll();
+    CHECK(passes > 1);
+    CHECK(strcmp(_afterDate(s_log), kExpect) == 0);
+    pifCollectSignal_Clear();
+}
+#endif
+
 static const struct {
     const char *p_name;
     void (*run)(void);
@@ -593,7 +653,10 @@ static const struct {
     { "state checks", testStateChecks },
     { "sequence", testSequence },
     { "source", testSource },
-    { "code", testCode }
+    { "code", testCode },
+#if PIF_CORE_COUNT > 1
+    { "consumer core", testConsumerCore },
+#endif
 };
 
 static BOOL _portSetup(void)

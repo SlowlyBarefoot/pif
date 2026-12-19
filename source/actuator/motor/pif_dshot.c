@@ -381,8 +381,7 @@ BOOL pifDshot_Init(PifDshot *p_owner, PifId id, uint8_t motor_count, BOOL bidire
 
 	memset(p_owner, 0, sizeof(PifDshot));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_motor_count = motor_count;
 	p_owner->_bidirectional = bidirectional;
 	p_owner->_cycle_us = cycle_us;

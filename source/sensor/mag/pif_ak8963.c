@@ -186,8 +186,7 @@ BOOL pifAk8963_Config(PifAk8963 *p_owner, PifId id, PifImuSensor *p_imu_sensor)
 		return FALSE;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	for (axis = 0; axis < AXIS_COUNT; axis++) p_owner->scale[axis] = 1.0f;
 	p_owner->__p_imu_sensor = p_imu_sensor;
 

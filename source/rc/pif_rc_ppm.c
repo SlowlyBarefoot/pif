@@ -103,8 +103,7 @@ BOOL pifRcPpm_Init(PifRcPpm* p_owner, PifId id, uint8_t channel_count, uint16_t 
 	}
 	p_owner->__p_work = p_owner->__p_channel + channel_count;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+    p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._failsafe = FALSE;
 	p_owner->parent._max_frame_period = PIF_RC_PPM_DEFAULT_TIMEOUT_MS;
 	p_owner->_channel = -1;

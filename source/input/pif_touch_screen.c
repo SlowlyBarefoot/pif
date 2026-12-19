@@ -311,8 +311,7 @@ BOOL pifTouchScreen_Init(PifTouchScreen* p_owner, PifId id, PifTftLcd* p_lcd, in
 
 	memset(p_owner, 0, sizeof(PifTouchScreen));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_control_period_1ms = PIF_TOUCH_CONTROL_PERIOD;
 	p_owner->__p_lcd = p_lcd;
 

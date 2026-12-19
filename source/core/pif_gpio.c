@@ -21,8 +21,7 @@ BOOL pifGpio_Init(PifGpio* p_owner, PifId id, uint8_t count)
 
 	memset(p_owner, 0, sizeof(PifGpio));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     p_owner->count = count;
 	return TRUE;
 }

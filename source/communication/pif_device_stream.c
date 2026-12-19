@@ -227,8 +227,7 @@ BOOL pifDeviceStream_Init(PifDeviceStream *p_owner, PifId id, PifDeviceReg *p_de
 	p_owner->_p_task->name = name ? name : "DevStream";
 
 	pifTransport_Init(&p_owner->parent, &c_transport_ops);
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_p_device = p_device;
 	p_owner->_p_protocol = p_protocol;
 	if (p_protocol->__p_ops->reset) (*p_protocol->__p_ops->reset)(p_protocol);

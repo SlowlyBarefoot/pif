@@ -260,8 +260,7 @@ BOOL pifBmp388_Config(PifBmp388 *p_owner, PifId id)
 	}
 	p_owner->_chip_id = data[0];
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	if (!_readRegs(p_owner, BMP388_REG_CALIB_DATA, data, BMP388_CALIB_LENGTH)) return FALSE;
 	_parseCalib(p_owner, data);

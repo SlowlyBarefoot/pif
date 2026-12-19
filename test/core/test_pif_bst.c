@@ -4,8 +4,8 @@
 #include <stdio.h>
 
 
-// Only pif_bst.c is linked, so the global normally defined in pif.c lives here.
-PifError pif_error = E_SUCCESS;
+// Only pif_bst.c is linked, so the core state normally defined in pif.c lives here.
+PifCore pif_core[PIF_CORE_COUNT] = { { .error = E_SUCCESS, .id = PIF_CORE_ID_FIRST(0) } };
 
 // Keys must fit in PifBstKey, so the 8-bit build works on a smaller range.
 #if PIF_BST_KEY == 8

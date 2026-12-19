@@ -147,8 +147,7 @@ BOOL pifRcCrsf_Init(PifRcCrsf* p_owner, PifId id)
 
 	memset(p_owner, 0, sizeof(PifRcCrsf));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->parent._id = id;
+	p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._channel_count = PIF_CRSF_CHANNEL_COUNT;
 	p_owner->parent._max_frame_period = PIF_CRSF_DEFAULT_TIMEOUT_MS;
 	p_owner->_address = PIF_CRSF_ADDRESS_FLIGHT_CONTROLLER;

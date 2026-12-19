@@ -78,12 +78,15 @@ typedef struct StPifCollectSignal
 	PifCollectSignalOverflow overflow;
 	PifTask *p_task;
 	uint32_t transfer_period_1us;
-	PifRingBuffer buffer;
+	// One buffer per core (docs/specs/pif-multicore.md 7.1). _putRecord() was built for a single
+	// writer: it moves the tail itself when the buffer is full, which a second writer would race.
+	// Replicating it makes every buffer single writer again and the transfer merges them by time.
+	PifRingBuffer buffer[PIF_CORE_COUNT];
+	uint32_t drop_count[PIF_CORE_COUNT];
 	PifDateTime start_datetime;
 	uint32_t start_time;
 	uint32_t base_time;				// Time the values of $dumpvars hold from
 	uint32_t last_time;				// Time of the last "#" line printed
-	uint32_t drop_count;
 
 	// Position of the transfer task
 	uint8_t stage;					// PifCollectSignalHeaderStage
@@ -105,6 +108,16 @@ static uint32_t _maskValue(const PifCollectSignalChannel *p_channel, uint32_t va
 }
 
 #ifndef PIF_COLLECT_SIGNAL_NO_VCD
+
+// Changes lost on every core together. Each core counts its own, so nothing is written twice (7.1).
+static uint32_t _dropTotal()
+{
+	uint32_t total = 0UL;
+	uint8_t core;
+
+	for (core = 0; core < PIF_CORE_COUNT; core++) total += s_collect_signal.drop_count[core];
+	return total;
+}
 
 static uint32_t _getTime()
 {
@@ -215,9 +228,11 @@ static int _formatHeader(char *p_buffer, size_t size, uint8_t *p_stage, PifColle
 		break;
 
 	case CS_HS_DROP:
-		if (p_cs->drop_count) {
+		// A loss has to show in what the dump says, not only in a counter the firmware keeps (5.7).
+		// Summing the cores is enough for the comment; which core lost them is in _GetDropCount().
+		if (_dropTotal()) {
 			pif_Printf(p_buffer, size, "$comment %lu %s changes dropped, buffer full $end\n",
-					(unsigned long)p_cs->drop_count, p_cs->overflow == CSO_KEEP_FIRST ? "later" : "earlier");
+					(unsigned long)_dropTotal(), p_cs->overflow == CSO_KEEP_FIRST ? "later" : "earlier");
 		}
 		break;
 
@@ -312,37 +327,42 @@ static int _formatRecord(char *p_buffer, const uint8_t *p_record, uint32_t *p_la
 
 // Drops the oldest record. Its value becomes the initial value of its channel and its time the
 // time of $dumpvars, so the dump stays true from there on and only shows less of the past.
-static void _dropOldest()
+// The core it is called on drops from its own buffer only, which is what makes the writer the only
+// one to move that tail again (multicore 7.1).
+static void _dropOldest(uint8_t core)
 {
 	PifCollectSignalChannel *p_channel;
 	uint8_t record[CS_RECORD_SIZE];
 	uint32_t value;
 	uint16_t index;
 
-	pifRingBuffer_CopyToArray(record, CS_RECORD_SIZE, &s_collect_signal.buffer, 0);
-	pifRingBuffer_Remove(&s_collect_signal.buffer, CS_RECORD_SIZE);
+	pifRingBuffer_CopyToArray(record, CS_RECORD_SIZE, &s_collect_signal.buffer[core], 0);
+	pifRingBuffer_Remove(&s_collect_signal.buffer[core], CS_RECORD_SIZE);
 
 	memcpy(&s_collect_signal.base_time, record, 4);
 	memcpy(&index, record + 4, 2);
 	memcpy(&value, record + 6, 4);
 	p_channel = _findCapture(index);
 	if (p_channel) p_channel->__start_value = value;
-	s_collect_signal.drop_count++;
+	s_collect_signal.drop_count[core]++;
 }
 
 static void _putRecord(uint16_t index, uint32_t value)
 {
-	PifRingBuffer *p_buffer = &s_collect_signal.buffer;
+	// The one line that makes pifCollectSignal_Put() safe from any core: every writer takes the
+	// buffer of the core it runs on, and no caller has to know which core that is (7.1).
+	uint8_t core = PIF_CORE_ID();
+	PifRingBuffer *p_buffer = &s_collect_signal.buffer[core];
 	uint8_t record[CS_RECORD_SIZE];
 	uint32_t time = _getTime() - s_collect_signal.start_time;
 
 	if (s_collect_signal.overflow == CSO_KEEP_LAST) {
-		while (pifRingBuffer_GetRemainSize(p_buffer) < CS_RECORD_SIZE) _dropOldest();
+		while (pifRingBuffer_GetRemainSize(p_buffer) < CS_RECORD_SIZE) _dropOldest(core);
 	}
 	// The room of one record is kept for the end of the capture, so the dump always ends at the
 	// time of pifCollectSignal_Stop().
 	else if (pifRingBuffer_GetRemainSize(p_buffer) < (index == CS_INDEX_END ? 1 : 2) * CS_RECORD_SIZE) {
-		s_collect_signal.drop_count++;
+		s_collect_signal.drop_count[core]++;
 		return;
 	}
 
@@ -350,6 +370,63 @@ static void _putRecord(uint16_t index, uint32_t value)
 	memcpy(record + 4, &index, 2);
 	memcpy(record + 6, &value, 4);
 	pifRingBuffer_PutData(p_buffer, record, CS_RECORD_SIZE);
+	PIF_MEM_BARRIER();
+}
+
+static BOOL _isEmptyAll(const PifCollectSignal *p_cs)
+{
+	uint8_t core;
+
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		if (!pifRingBuffer_IsEmpty((PifRingBuffer *)&p_cs->buffer[core])) return FALSE;
+	}
+	return TRUE;
+}
+
+// Takes the oldest record still unread across the buffers of the cores and says which core it came
+// from. The VCD needs its "#time" lines to climb, so taking turns between the buffers would break
+// the file; the oldest of the heads is the only order that holds (multicore 7.1).
+//
+// It stops as soon as any core has nothing left, because a record older than the one in hand may
+// still be on its way there. That is the watermark, and it is why a core that has no signal change
+// to report has to leave a mark of its own now and then: without it the quiet core holds the dump of
+// the others back. The times compare at all only because the 1 us source is shared (3.1).
+static BOOL _peekOldest(uint8_t *p_record, const uint16_t *p_fill, const uint16_t *p_used, uint8_t *p_core)
+{
+#if PIF_CORE_COUNT == 1
+	if (p_used[0] >= p_fill[0]) return FALSE;
+	pifRingBuffer_CopyToArray(p_record, CS_RECORD_SIZE, &s_collect_signal.buffer[0], p_used[0]);
+	*p_core = 0;
+	return TRUE;
+#else
+	uint8_t record[CS_RECORD_SIZE];
+	uint32_t best_time = 0UL;
+	uint32_t time;
+	uint8_t best = PIF_CORE_COUNT;
+	uint8_t core;
+
+	// The merge runs in CS_STEP_PRINT, with the capture already stopped, so every buffer holds all
+	// it ever will: a core dry here has nothing left to report and is passed over. A live merge
+	// would have to hold for it instead, to keep an older record from arriving after a newer one
+	// was printed; holding here would simply never end.
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		if (p_used[core] >= p_fill[core]) continue;
+
+		pifRingBuffer_CopyToArray(record, CS_RECORD_SIZE, &s_collect_signal.buffer[core], p_used[core]);
+		memcpy(&time, record, 4);
+		// Times run from start_time and the capture is far shorter than a wrap, so they compare
+		// directly; a subtraction would be the answer if that ever stopped being true.
+		if (best >= PIF_CORE_COUNT || time < best_time) {
+			best_time = time;
+			best = core;
+			memcpy(p_record, record, CS_RECORD_SIZE);
+		}
+	}
+
+	if (best >= PIF_CORE_COUNT) return FALSE;
+	*p_core = best;
+	return TRUE;
+#endif
 }
 
 static uint32_t _doTask(PifTask *p_task)
@@ -361,9 +438,16 @@ static uint32_t _doTask(PifTask *p_task)
 	PifCollectSignalChannel *p_cursor = p_cs->p_cursor;
 	uint32_t last_time = p_cs->last_time;
 	uint32_t drop_count;
-	uint16_t fill = pifRingBuffer_GetFillSize(&p_cs->buffer);
-	uint16_t used = 0;
+	uint16_t fill[PIF_CORE_COUNT];
+	uint16_t used[PIF_CORE_COUNT];
+	uint16_t total_used = 0;
+	uint8_t core;
 	size_t len = 0;
+
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		fill[core] = pifRingBuffer_GetFillSize(&p_cs->buffer[core]);
+		used[core] = 0;
+	}
 
 	if (p_cs->step != CS_STEP_PRINT) {
 		pifTask_Pause(p_task);
@@ -377,9 +461,9 @@ static uint32_t _doTask(PifTask *p_task)
 		if (stage < CS_HS_DONE) {
 			len += _formatHeader(text + len, sizeof(text) - len, &stage, &p_cursor);
 		}
-		else if (used < fill) {
-			pifRingBuffer_CopyToArray(record, CS_RECORD_SIZE, &p_cs->buffer, used);
-			used += CS_RECORD_SIZE;
+		else if (_peekOldest(record, fill, used, &core)) {
+			used[core] += CS_RECORD_SIZE;
+			total_used += CS_RECORD_SIZE;
 			len += _formatRecord(text + len, record, &last_time);
 		}
 		else {
@@ -402,9 +486,15 @@ static uint32_t _doTask(PifTask *p_task)
 	p_cs->stage = stage;
 	p_cs->p_cursor = p_cursor;
 	p_cs->last_time = last_time;
-	if (used) pifRingBuffer_Remove(&p_cs->buffer, used);
+	// Only now that the text is out does each buffer give up what was taken from it, so a pass that
+	// could not be printed is retried from exactly where it was.
+	if (total_used) {
+		for (core = 0; core < PIF_CORE_COUNT; core++) {
+			if (used[core]) pifRingBuffer_Remove(&p_cs->buffer[core], used[core]);
+		}
+	}
 
-	if (stage >= CS_HS_DONE && pifRingBuffer_IsEmpty(&p_cs->buffer)) {
+	if (stage >= CS_HS_DONE && _isEmptyAll(p_cs)) {
 		pifTask_Pause(p_task);
 		p_cs->step = CS_STEP_IDLE;
 		pifLog_Enable();
@@ -436,13 +526,27 @@ static void _detachAll()
 
 static BOOL _initBuffer(const char *p_task_name)
 {
-	// Room for one change and the end of a capture at least.
-	if (pifRingBuffer_GetRemainSize(&s_collect_signal.buffer) < 2 * CS_RECORD_SIZE) {
-		pif_error = E_INVALID_PARAM;
+	uint8_t core;
+
+#if PIF_CORE_COUNT > 1
+	// The consumer is PIF_COLLECT_SIGNAL_CORE's, the way the log belongs to PIF_LOG_CORE (7.1, 7.2). Any
+	// core may put changes in, and each puts them in a buffer of its own; this one takes them out. The
+	// task is made here and owned by the core that makes it, and pifCollectSignal_Clear() has to reach it
+	// again later, so the call is refused rather than quietly leaving the consumer on the wrong core.
+	if (PIF_CORE_ID() != PIF_COLLECT_SIGNAL_CORE) {
+		pif_error = E_WRONG_CORE;
 		return FALSE;
 	}
+#endif
 
-	pifRingBuffer_SetName(&s_collect_signal.buffer, "CollectSignal");
+	// Room for one change and the end of a capture at least, on every core's share of it.
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		if (pifRingBuffer_GetRemainSize(&s_collect_signal.buffer[core]) < 2 * CS_RECORD_SIZE) {
+			pif_error = E_INVALID_PARAM;
+			return FALSE;
+		}
+		pifRingBuffer_SetName(&s_collect_signal.buffer[core], "CollectSignal");
+	}
 	s_collect_signal.method = CSM_BUFFER;
 
 	s_collect_signal.transfer_period_1us = PIF_COLLECT_SIGNAL_TRANSFER_PERIOD_1MS * 1000UL;
@@ -496,7 +600,12 @@ BOOL pifCollectSignal_InitHeap(const char *p_module_name, const PifCollectSignal
 {
 	_init(p_module_name, p_source, count);
 
-	if (!pifRingBuffer_InitHeap(&s_collect_signal.buffer, PIF_ID_AUTO, size)) goto fail;
+	// The size the caller gives is the whole of it; the cores share it out (7.1). Keeping the total
+	// the same is what lets a port go multicore without finding a new number for this.
+	for (uint8_t core = 0; core < PIF_CORE_COUNT; core++) {
+		if (!pifRingBuffer_InitHeap(&s_collect_signal.buffer[core], PIF_ID_AUTO,
+				size / PIF_CORE_COUNT)) goto fail;
+	}
 	if (!_initBuffer("CollectSignalHeap")) goto fail;
 	return _addSources();
 
@@ -510,7 +619,10 @@ BOOL pifCollectSignal_InitStatic(const char *p_module_name, const PifCollectSign
 {
 	_init(p_module_name, p_source, count);
 
-	if (!pifRingBuffer_InitStatic(&s_collect_signal.buffer, PIF_ID_AUTO, size, p_buffer)) goto fail;
+	for (uint8_t core = 0; core < PIF_CORE_COUNT; core++) {
+		if (!pifRingBuffer_InitStatic(&s_collect_signal.buffer[core], PIF_ID_AUTO, size / PIF_CORE_COUNT,
+				p_buffer + core * (size / PIF_CORE_COUNT))) goto fail;
+	}
 	if (!_initBuffer("CollectSignalStatic")) goto fail;
 	return _addSources();
 
@@ -540,7 +652,7 @@ void pifCollectSignal_Clear()
 		pifTaskManager_Remove(s_collect_signal.p_task);
 		s_collect_signal.p_task = NULL;
 	}
-	pifRingBuffer_Clear(&s_collect_signal.buffer);
+	for (uint8_t core = 0; core < PIF_CORE_COUNT; core++) pifRingBuffer_Clear(&s_collect_signal.buffer[core]);
 	s_collect_signal.method = CSM_LOG;
 #endif
 	s_collect_signal.p_backend = NULL;
@@ -730,6 +842,17 @@ BOOL pifCollectSignal_Start()
 		pif_error = E_CANNOT_USE;
 		return FALSE;
 	}
+#else
+	#if PIF_CORE_COUNT > 1 && PIF_COLLECT_SIGNAL_CORE != PIF_LOG_CORE
+	// Without a backend the dump leaves through pifLog, and the transfer task then disables the log for
+	// the length of it and reads its drop count to know whether a pass got through. Both belong to the
+	// core that owns the log (7.2), so this combination is refused rather than left to go wrong where
+	// nothing would report it. Attach a backend, or put the two on the same core.
+	if (!p_cs->p_backend) {
+		pif_error = E_CANNOT_USE;
+		return FALSE;
+	}
+	#endif
 #endif
 
 	for (p_channel = p_cs->p_head; p_channel; p_channel = p_channel->__p_next) {
@@ -741,8 +864,8 @@ BOOL pifCollectSignal_Start()
 	}
 
 #ifndef PIF_COLLECT_SIGNAL_NO_VCD
-	p_cs->start_datetime = *(PifDateTime *)&pif_datetime;
-	p_cs->drop_count = 0;
+	pif_GetDateTime(&p_cs->start_datetime, NULL);
+	for (uint8_t core = 0; core < PIF_CORE_COUNT; core++) p_cs->drop_count[core] = 0;
 	p_cs->base_time = 0;
 	p_cs->last_time = 0;
 #endif
@@ -772,7 +895,7 @@ BOOL pifCollectSignal_Start()
 		}
 	}
 	else {
-		pifRingBuffer_Empty(&p_cs->buffer);
+		for (uint8_t core = 0; core < PIF_CORE_COUNT; core++) pifRingBuffer_Empty(&p_cs->buffer[core]);
 	}
 
 	p_cs->start_time = _getTime();
@@ -908,7 +1031,7 @@ BOOL pifCollectSignal_IsPrinting()
 
 uint32_t pifCollectSignal_GetDropCount()
 {
-	return s_collect_signal.drop_count;
+	return _dropTotal();
 }
 
 #endif	// PIF_COLLECT_SIGNAL_NO_VCD

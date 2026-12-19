@@ -66,8 +66,7 @@ BOOL pifHcSr04_Init(PifHcSr04* p_owner, PifId id, const char *name)
 	if (!p_owner->_p_task) return FALSE;
 	p_owner->_p_task->name = name ? name : "HC_SR04";
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
     pifHcSr04_SetTemperature(p_owner, 20);
 

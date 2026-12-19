@@ -58,75 +58,138 @@
 #endif
 
 
-static PifObjArray s_tasks;
-static PifObjArrayIterator s_it_current;
-static PifTask *s_current_task = NULL;
-static uint32_t s_task_load_start_time = 0UL;
+/**
+ * Everything the scheduler of one core keeps (docs/specs/pif-multicore.md 4.3). It was a set of file scope
+ * statics, which a second core would have shared; now there is one of these per core and the names below are
+ * macros over the right element. With PIF_CORE_COUNT of 1 the index is the constant 0 and folds away, so the
+ * body of this file and the cost of a single core build are both unchanged.
+ */
+typedef struct StPifTaskSched
+{
+	PifObjArray tasks;
+	PifObjArrayIterator it_current;
+	PifTask *current_task;
+	uint32_t task_load_start_time;
 
-static PifObjArray s_timers;
+	PifObjArray timers;
 
-static PifEvtTaskIdle evt_task_idle = NULL;
-static uint32_t s_idle_period;		// Default idle period in microseconds
-static uint32_t s_idle_pretime;		// Idle timer in microseconds
+	PifEvtTaskIdle evt_idle;
+	uint32_t idle_period;		// Default idle period in microseconds
+	uint32_t idle_pretime;		// Idle timer in microseconds
+
+#if PIF_CORE_COUNT > 1
+	uint8_t target;				// Core that pifTaskManager_Add() creates into (4.5)
+	uint32_t heartbeat_us;		// When the loop last refreshed this core's handshake slot (5.2)
+#endif
+
 #ifdef PIF_USE_TASK_STATISTICS
-// The timer callbacks together, over the CPU load window: they run at every pass of the main loop,
-// so how often and how long they run is what tells their share of the load.
-static uint32_t s_timer_window_count;	// Calls that did work in the current window
-static uint32_t s_timer_window_time;	// Their time in microseconds
-static uint32_t s_timer_rate;			// Calls per second over the last window
-static uint32_t s_timer_average10;		// Average call in tenths of a microsecond
-static uint8_t s_timer_load;			// Share of the last window in percent
+	// The timer callbacks together, over the CPU load window: they run at every pass of the main loop,
+	// so how often and how long they run is what tells their share of the load.
+	uint32_t timer_window_count;	// Calls that did work in the current window
+	uint32_t timer_window_time;		// Their time in microseconds
+	uint32_t timer_rate;			// Calls per second over the last window
+	uint32_t timer_average10;		// Average call in tenths of a microsecond
+	uint8_t timer_load;				// Share of the last window in percent
 
-// What a PifTask keeps for itself, kept here for the idle callback. The two buckets take turns
-// exactly as the ones of a task do.
-static struct {
-	uint32_t total_execution_time;
-	uint32_t max_execution_time;
-	uint32_t sum_delta_time[2];
-	uint32_t sum_execution_time[2];
-	uint16_t count;
-	uint8_t index;
-} s_idle_stat;
+	// What a PifTask keeps for itself, kept here for the idle callback. The two buckets take turns
+	// exactly as the ones of a task do.
+	struct {
+		uint32_t total_execution_time;
+		uint32_t max_execution_time;
+		uint32_t sum_delta_time[2];
+		uint32_t sum_execution_time[2];
+		uint16_t count;
+		uint8_t index;
+	} idle_stat;
+
+	// End of the last run left out by pifTask_IgnoreStatistics(). The releases that fell due before it
+	// were held up by that run, so their lateness is not measured. The end is dropped a second later,
+	// when every such release has run and before the time can wrap around it.
+	BOOL ignore_active;
+	uint32_t ignore_end;
 #endif
+
 #ifdef PIF_USE_BLOCK_TIME
-static PifBlockTime s_idle_block_time;			// Longest run of the idle callback
-
-#ifdef PIF_USE_TASK_REALTIME
-// Margin a run has to leave free before the realtime release, and how many runs were let through
-// without it. Both belong to the scheduling rule in this file, and are reported only by
-// pifTaskManager_Print() and pifTaskManager_GetRealtimeStatistics().
-static uint32_t s_task_guard = PIF_TASK_GUARD_MIN_US;
-static uint32_t s_guard_lapse_count = 0UL;
-// End of the last run other than the realtime task, a task, a timer callback or the idle callback,
-// and whether it came after the previous realtime release. A release is late through the margin
-// only when such a run was still going at the time the release fell due.
-static uint32_t s_run_end;
-static BOOL s_run_since_release = FALSE;
+	PifBlockTime idle_block_time;			// Longest run of the idle callback
+	#ifdef PIF_USE_TASK_REALTIME
+	// Margin a run has to leave free before the realtime release, and how many runs were let through
+	// without it. Both belong to the scheduling rule in this file, and are reported only by
+	// pifTaskManager_Print() and pifTaskManager_GetRealtimeStatistics().
+	uint32_t task_guard;
+	uint32_t guard_lapse_count;
+	// End of the last run other than the realtime task, a task, a timer callback or the idle callback,
+	// and whether it came after the previous realtime release. A release is late through the margin
+	// only when such a run was still going at the time the release fell due.
+	uint32_t run_end;
+	BOOL run_since_release;
+	#endif
 #endif
-#endif
-
-PifTask *g_task_cutin = NULL;
 
 #ifdef PIF_USE_ISR_STATISTICS
-static PifTaskIsr *s_p_isr_first = NULL;
-static uint16_t s_isr_load10 = 0;		// All of them, in tenths of a percent of the last window
+	PifTaskIsr *p_isr_first;
+	uint16_t isr_load10;			// All of them, in tenths of a percent of the last window
+#endif
+} PifTaskSched;
+
+static PifTaskSched s_sched[PIF_CORE_COUNT];
+
+#define SCHED	(s_sched[PIF_CORE_ID()])
+
+#if PIF_CORE_COUNT > 1
+	#define PIF_TARGET_SCHED		(s_sched[SCHED.target])
+	#define PIF_TASK_SET_CORE(P)	((P)->__core = SCHED.target)
+#else
+	#define PIF_TARGET_SCHED		SCHED
+	#define PIF_TASK_SET_CORE(P)	do { } while (0)
+#endif
+
+// The three the scheduler shares with pif_task.c. One of each per core, declared in pif_task.h so that the
+// two files cannot drift apart; a realtime task is now one per core rather than one per system (6.1).
+PifTask *g_pif_task_cutin[PIF_CORE_COUNT];
+#ifdef PIF_USE_TASK_REALTIME
+	PifTask *g_pif_realtime_task[PIF_CORE_COUNT];
+	uint32_t g_pif_realtime_late[PIF_CORE_COUNT];
+#endif
+
+#define s_tasks						(SCHED.tasks)
+#define s_it_current				(SCHED.it_current)
+#define s_current_task				(SCHED.current_task)
+#define s_task_load_start_time		(SCHED.task_load_start_time)
+#define s_timers					(SCHED.timers)
+#define evt_task_idle				(SCHED.evt_idle)
+#define s_idle_period				(SCHED.idle_period)
+#define s_idle_pretime				(SCHED.idle_pretime)
+#ifdef PIF_USE_TASK_STATISTICS
+	#define s_timer_window_count	(SCHED.timer_window_count)
+	#define s_timer_window_time		(SCHED.timer_window_time)
+	#define s_timer_rate			(SCHED.timer_rate)
+	#define s_timer_average10		(SCHED.timer_average10)
+	#define s_timer_load			(SCHED.timer_load)
+	#define s_idle_stat				(SCHED.idle_stat)
+#endif
+#ifdef PIF_USE_BLOCK_TIME
+	#define s_idle_block_time		(SCHED.idle_block_time)
+	#ifdef PIF_USE_TASK_REALTIME
+		#define s_task_guard		(SCHED.task_guard)
+		#define s_guard_lapse_count	(SCHED.guard_lapse_count)
+		#define s_run_end			(SCHED.run_end)
+		#define s_run_since_release	(SCHED.run_since_release)
+	#endif
+#endif
+
+#ifdef PIF_USE_ISR_STATISTICS
+	#define s_p_isr_first			(SCHED.p_isr_first)
+	#define s_isr_load10			(SCHED.isr_load10)
 #endif
 
 #ifdef PIF_USE_TASK_STATISTICS
-// End of the last run left out by pifTask_IgnoreStatistics(). The releases that fell due before it
-// were held up by that run, so their lateness is not measured. The end is dropped a second later,
-// when every such release has run and before the time can wrap around it.
-#define TASK_IGNORE_HOLD_US		1000000UL
+	// End of the last run left out by pifTask_IgnoreStatistics(). The releases that fell due before it
+	// were held up by that run, so their lateness is not measured. The end is dropped a second later,
+	// when every such release has run and before the time can wrap around it.
+	#define TASK_IGNORE_HOLD_US		1000000UL
 
-static BOOL s_ignore_active = FALSE;
-static uint32_t s_ignore_end;
-#endif
-
-#ifdef PIF_USE_TASK_REALTIME
-PifTask *g_realtime_task = NULL;
-// How late the previous release of the realtime task was against its grid, 0 when the grid was
-// started over. The grid point and this give back the time of that release.
-uint32_t g_realtime_late = 0UL;
+	#define s_ignore_active			(SCHED.ignore_active)
+	#define s_ignore_end			(SCHED.ignore_end)
 #endif
 
 #ifdef PIF_DEBUG
@@ -751,6 +814,31 @@ static void _updateCpuLoad()
 	}
 	s_task_load_start_time = current_time;
 	pif_performance._task_time1us = excess;
+
+#if PIF_CORE_COUNT > 1
+	// The window has just closed, so this is where the slot other cores read is refreshed (6.2).
+	// Measuring cost nothing: 4.3 made the statistics per core already. What was missing was a way
+	// to see them, since pifTaskManager_Print() only ever prints the core it runs on.
+	{
+		PifCoreStat *p_stat = &pif_core_stat[PIF_CORE_ID()];
+
+		p_stat->v.version++;
+		PIF_MEM_BARRIER();
+		p_stat->v.window_end_us = current_time;
+		p_stat->v.task_load = pif_performance._task_load;
+	#ifdef PIF_USE_TASK_STATISTICS
+		p_stat->v.timer_load = s_timer_load;
+	#endif
+	#ifdef PIF_USE_ISR_STATISTICS
+		p_stat->v.isr_load10 = s_isr_load10;
+	#endif
+	#if defined(PIF_USE_BLOCK_TIME) && defined(PIF_USE_TASK_REALTIME)
+		p_stat->v.guard_lapse = s_guard_lapse_count;
+	#endif
+		PIF_MEM_BARRIER();
+		p_stat->v.version++;
+	}
+#endif
 }
 
 static void _checkLoopTime()
@@ -823,6 +911,12 @@ BOOL pifTaskManager_Init(int max_count, int timer_count)
 		pif_error = E_INVALID_STATE;
 	    return FALSE;
 	}
+
+#if PIF_CORE_COUNT > 1
+	// Until the startup says otherwise, a core creates into its own scheduler: a module's _Init() called
+	// on this core puts its task here (4.5). Left at zero, every core would create into core 0.
+	SCHED.target = (uint8_t)PIF_CORE_ID();
+#endif
 
 	if (!pifObjArray_Init(&s_tasks, sizeof(PifTask), max_count, NULL)) return FALSE;
 	s_it_current = NULL;
@@ -943,29 +1037,39 @@ PifTask *pifTaskManager_Add(PifId id, PifTaskMode mode, uint32_t period, PifEvtT
 
 	if (!pifTask_CheckParam(&mode, period)) return NULL;
 
-	PifObjArrayIterator it = pifObjArray_Add(&s_tasks);
+	// The task goes to the scheduler the target names, not to the core that happens to be creating it.
+	// That is what lets the 38 modules that call this inside their _Init() stay untouched (4.5).
+	PifTaskSched *p_sched = &PIF_TARGET_SCHED;
+	PifObjArrayIterator it = pifObjArray_Add(&p_sched->tasks);
 	if (!it) return NULL;
 
 	PifTask *p_owner = (PifTask *)it->data;
 	pifTask_Init(p_owner, id);
+	PIF_TASK_SET_CORE(p_owner);
 
 	if (!pifTask_SetParam(p_owner, mode, period)) goto fail;
 
     p_owner->__evt_loop = evt_loop;
     p_owner->_p_context = p_context;
     p_owner->_pause = (mode != TM_EXTERNAL) ? !start : TRUE;
-    if (!s_it_current) s_it_current = pifObjArray_Begin(&s_tasks);
+    if (!p_sched->it_current) p_sched->it_current = pifObjArray_Begin(&p_sched->tasks);
     return p_owner;
 
 fail:
 	if (p_owner) {
-		pifObjArray_Remove(&s_tasks, p_owner);
+		pifObjArray_Remove(&p_sched->tasks, p_owner);
 	}
 	return NULL;
 }
 
 void pifTaskManager_Remove(PifTask *p_task)
 {
+	// Removing a task of another core would take it out from under that core's loop (8).
+	if (!pifTask_IsMine(p_task)) {
+		pif_error = E_WRONG_CORE;
+		return;
+	}
+
 #ifdef PIF_USE_TASK_REALTIME
 	if (p_task->_mode == TM_REALTIME) {
 		g_realtime_task = NULL;
@@ -985,6 +1089,50 @@ int pifTaskManager_Count()
 {
 	return pifObjArray_Count(&s_tasks);
 }
+
+#if PIF_CORE_COUNT > 1
+
+BOOL pifTaskManager_SetTarget(uint8_t core)
+{
+	if (core >= PIF_CORE_COUNT) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	// Creation only. Once a loop is running, where a task lives is settled and must not move (5.4).
+	SCHED.target = core;
+	return TRUE;
+}
+
+uint8_t pifTaskManager_GetTarget()
+{
+	return SCHED.target;
+}
+
+BOOL pifTaskManager_GetCoreStat(uint8_t core, PifCoreStat *p_stat)
+{
+	uint32_t version;
+	int tries;
+
+	if (core >= PIF_CORE_COUNT || !p_stat) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	// The owner writes once a second, so a retry is all but impossible; the bound is there so that a
+	// core stopped in the middle of a write cannot hold the reader forever.
+	for (tries = 0; tries < 4; tries++) {
+		version = pif_core_stat[core].v.version;
+		if (version & 1) continue;
+		PIF_MEM_BARRIER();
+		*p_stat = pif_core_stat[core];
+		PIF_MEM_BARRIER();
+		if (pif_core_stat[core].v.version == version) return TRUE;
+	}
+	pif_error = E_ACCESS_FAILED;
+	return FALSE;
+}
+
+#endif
 
 PifTask *pifTaskManager_CurrentTask()
 {
@@ -1065,6 +1213,28 @@ void pifTaskManager_SetIdle(PifEvtTaskIdle evt_idle, uint32_t period_ms)
 #endif
 }
 
+#if PIF_CORE_COUNT > 1
+
+// A core leaves its loop when pif_Exit() lowers pif_state. It then tears its own scheduler down and lowers
+// its own slot, which is what the pif_CoreStopped() of the core conducting the shutdown waits for (5.3).
+// Nothing a task is still standing on is freed before that.
+//
+// The slot guard keeps this to the one pass that crosses the boundary: PST_NONE before pif_Init(), and the
+// PST_TIMER of the setups, leave it alone.
+static void _coreStop()
+{
+	PifCoreHandshake *p_hs = &pif_core_hs[PIF_CORE_ID()];
+
+	if (pif_state != PST_NONE || p_hs->v.state < PST_TIMER) return;
+
+	pifTaskManager_Clear();
+	// Cleared before the slot that says so.
+	PIF_MEM_BARRIER();
+	p_hs->v.state = PST_NONE;
+}
+
+#endif
+
 void pifTaskManager_Loop()
 {
 	PifTask *p_owner;
@@ -1078,9 +1248,26 @@ void pifTaskManager_Loop()
 	BOOL worked;
 
 	// Before pif_Init() there is no timer to read, and while its setups run the tasks are not all there yet.
-	if (pif_state < PST_RUNNING) return;
+	if (pif_state < PST_RUNNING) {
+#if PIF_CORE_COUNT > 1
+		_coreStop();
+#endif
+		return;
+	}
 
 	pif_timer1us = (*pif_act_timer1us)();
+
+#if PIF_CORE_COUNT > 1
+	// The slot of this core is its sign of life, and the reading in it is what lets pif_CoreCheck() catch a
+	// time source whose rate differs and not only one whose origin does (5.2). It belongs here and not in a
+	// task of the port or of the application: a core that runs its loop is what the slot means, so running
+	// the loop is what should say so. Once every PIF_CORE_HEARTBEAT_US keeps the barrier and the write to
+	// shared memory out of every pass.
+	if (pif_timer1us - SCHED.heartbeat_us >= PIF_CORE_HEARTBEAT_US) {
+		SCHED.heartbeat_us = pif_timer1us;
+		pif_CoreReady();
+	}
+#endif
 
 	// Timer callbacks are not part of the task ring, but they hold the CPU exactly as a task
 	// does, so the time left before the realtime release limits them the same way. The slack is

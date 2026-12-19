@@ -117,8 +117,7 @@ BOOL pifRcSpektrum_Init(PifRcSpektrum* p_owner, PifId id, uint8_t protocol_id)
 
 	memset(p_owner, 0, sizeof(PifRcSpektrum));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+    p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._failsafe = FALSE;
 	p_owner->_protocol_id = protocol_id;
 	p_owner->__last_ch = 6;

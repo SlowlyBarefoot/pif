@@ -60,8 +60,7 @@ BOOL pifTimerManager_Init(PifTimerManager *p_manager, PifId id, uint32_t period1
 
 	memset(p_manager, 0, sizeof(PifTimerManager));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_manager->_id = id;
+    p_manager->_id = pif_GetId(id);
     if (!pifObjArray_Init(&p_manager->__timers, sizeof(PifTimer), max_count, NULL)) goto fail;
     p_manager->_period1us = period1us;
 

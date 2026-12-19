@@ -47,7 +47,22 @@ NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_dat
            test_pif_log_cmd \
            test_pif_encoding \
            test_pif_rtc test_pif_rtt test_pif_usb_cdc test_pif_usb_cdc_tinyusb \
-           test_pif_msp test_pif_msp_v2 test_pif_msp_v2_table
+           test_pif_msp test_pif_msp_v2 test_pif_msp_v2_table \
+           test_pif_multicore test_pif_log_mc test_pif_cs_mc
+
+# The tests built for two cores. core/mc/pif_conf.h comes before "." on the include path, so these
+# targets get the platform hooks of docs/specs/pif-multicore.md 4.1 and every other test keeps the template.
+MC_SRC  := core/test_pif_multicore.c $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c \
+               pif_task_manager.c pif_timer.c pif_timer_manager.c)
+MC_DEP  := core/mc/pif_conf.h $(ROOT)/include/core/pif.h $(ROOT)/include/core/pif_task.h \
+            $(ROOT)/include/core/pif_task_manager.h
+MC_INC  := -Icore/mc $(INC)
+
+# The log of two cores: one core prints and the other hands its lines over through a ring (7.2).
+MC_LOG_SRC := core/test_pif_log_mc.c $(addprefix $(ROOT)/source/communication/, pif_uart.c pif_transport.c) \
+               $(addprefix $(ROOT)/source/core/, pif.c pif_log.c pif_obj_array.c pif_ring_buffer.c \
+                   pif_ring_record.c pif_task.c pif_task_manager.c pif_timer.c pif_timer_manager.c)
+MC_LOG_DEP := core/mc/pif_conf.h $(ROOT)/include/core/pif_log.h $(ROOT)/include/core/pif_ring_record.h
 
 # test_pif_collect_signal.c includes pif_collect_signal.c itself and stands in for pif_log.c. It also checks the
 # channels of pif_sequence.c.
@@ -55,6 +70,7 @@ CS_SRC  := monitor/test_pif_collect_signal.c $(addprefix $(ROOT)/source/core/, p
                pif_task.c pif_task_manager.c pif_timer.c pif_timer_manager.c)
 CS_DEP  := $(ROOT)/source/monitor/pif_collect_signal.c $(ROOT)/include/monitor/pif_collect_signal.h \
             $(ROOT)/source/core/pif_sequence.c $(ROOT)/include/core/pif_sequence.h
+CS_MC_DEP := core/mc/pif_conf.h $(CS_DEP)
 TIMER_SRC := core/test_pif_timer.c $(addprefix $(ROOT)/source/core/, pif.c pif_obj_array.c pif_task.c \
                  pif_task_manager.c pif_timer.c pif_timer_manager.c)
 TIMER_DEP := $(ROOT)/include/core/pif_timer.h $(ROOT)/include/core/pif_timer_manager.h
@@ -452,6 +468,9 @@ run-test_pif_usb_cdc_tinyusb: run-test_pif_usb_cdc
 run-test_pif_msp: run-test_pif_usb_cdc_tinyusb
 run-test_pif_msp_v2: run-test_pif_msp
 run-test_pif_msp_v2_table: run-test_pif_msp_v2
+run-test_pif_multicore: run-test_pif_msp_v2_table
+run-test_pif_log_mc: run-test_pif_multicore
+run-test_pif_cs_mc: run-test_pif_log_mc
 
 $(addprefix run-, $(NAMES)): run-%: $(BUILD)/%$(EXE)
 	$(call RUN,$<)
@@ -478,6 +497,12 @@ $(BUILD)/test_pif_sequence$(EXE):core/test_pif_sequence.c $(ROOT)/source/core/pi
                                  $(ROOT)/include/core/pif_sequence.h | $(BUILD)
 	$(CC) $(CFLAGS) $(INC) $(filter %.c,$^) -o $@
 
+$(BUILD)/test_pif_multicore$(EXE): $(MC_SRC) $(MC_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG $(MC_INC) $(MC_SRC) -o $@
+
+$(BUILD)/test_pif_log_mc$(EXE): $(MC_LOG_SRC) $(MC_LOG_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) $(MC_INC) $(MC_LOG_SRC) -o $@
+
 $(BUILD)/test_pif_timer$(EXE): $(TIMER_SRC) $(TIMER_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(TIMER_SRC) -o $@
 
@@ -486,6 +511,10 @@ $(BUILD)/test_pif_pwm_gen$(EXE): $(PWM_GEN_SRC) $(PWM_GEN_DEP) | $(BUILD)
 
 $(BUILD)/test_pif_collect_signal$(EXE): $(CS_SRC) $(CS_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_COLLECT_SIGNAL -DPIF_COLLECT_SIGNAL_SEQUENCE $(INC) $(CS_SRC) -o $@
+
+# The same test built for two cores, so the per-core buffers and the refusals of 7.1 are covered too.
+$(BUILD)/test_pif_cs_mc$(EXE): $(CS_SRC) $(CS_MC_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_COLLECT_SIGNAL -DPIF_COLLECT_SIGNAL_SEQUENCE $(MC_INC) $(CS_SRC) -o $@
 
 $(BUILD)/test_pif_gpio$(EXE): $(GPIO_SRC) $(GPIO_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(GPIO_SRC) -o $@

@@ -217,8 +217,7 @@ BOOL pifSolenoid_Init(PifSolenoid* p_owner, PifId id, uint8_t count, PifSolenoid
 	}
 	for (i = 0; i < count; i++) p_owner->__p_channel[i].on_time = on_time;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
 
     // TM_EXTERNAL: it runs only when a deadline is due, and pifTask_SetTrigger() holds it back for
     // the realtime slack the way it does any other task.

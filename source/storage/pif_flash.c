@@ -62,8 +62,7 @@ BOOL pifFlash_Init(PifFlash* p_owner, PifId id, uint32_t base, uint32_t size, ui
 
 	memset(p_owner, 0, sizeof(PifFlash));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_base = base;
 	p_owner->_size = size;
 	p_owner->_erase_size = erase_size;

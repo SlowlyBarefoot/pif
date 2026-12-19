@@ -72,6 +72,24 @@
 #define PIF_COLLECT_SIGNAL_TEXT_SIZE	96
 #endif
 
+#if PIF_CORE_COUNT > 1
+/// The core that drains the per-core buffers and writes the dump out (docs/specs/pif-multicore.md 7.1).
+/// The counterpart of PIF_LOG_CORE: any core may call pifCollectSignal_Put(), and each puts its changes in
+/// a buffer of its own, while this one takes them out. Which core it is belongs to the board, the same way
+/// the log's does (2.2), and every image has to name the same one.
+///
+/// pifCollectSignal_InitHeap() and pifCollectSignal_InitStatic() make the transfer task, so they are this
+/// core's to call: from anywhere else they fail with E_WRONG_CORE rather than leave the consumer where it
+/// does not belong. pifCollectSignal_Init(), which makes no task, is not restricted.
+///
+/// It is free of PIF_LOG_CORE only when a backend takes the captures. Without one the dump leaves through
+/// pifLog, and the transfer task then holds the log back and reads its drop count, which belong to the log
+/// core: there the two have to be the same, and pifCollectSignal_Start() refuses when they are not.
+#ifndef PIF_COLLECT_SIGNAL_CORE
+	#define PIF_COLLECT_SIGNAL_CORE			0
+#endif
+#endif
+
 /// index of the SetCsFlag/ResetCsFlag of the modules for every device of the instance
 #define PIF_CS_INDEX_ALL				0xFF
 
@@ -216,7 +234,7 @@ BOOL pifCollectSignal_Init(const char *p_module_name, const PifCollectSignalSour
  * @param p_module_name Scope name of the dump. It must stay valid while the collector is used.
  * @param p_source Signals to add by name, or NULL for none. See pifCollectSignal_Init().
  * @param count Entries of p_source.
- * @param size Buffer size in bytes. Each change takes 10 bytes, and 21 bytes is the least.
+ * @param size Buffer size in bytes, split evenly among the cores (7.1). Each change takes 10 bytes, and every core's share needs 21 of them at the least.
  * @return TRUE on success, otherwise FALSE.
  */
 BOOL pifCollectSignal_InitHeap(const char *p_module_name, const PifCollectSignalSource *p_source, uint8_t count,
@@ -227,7 +245,7 @@ BOOL pifCollectSignal_InitHeap(const char *p_module_name, const PifCollectSignal
  * @param p_module_name Scope name of the dump. It must stay valid while the collector is used.
  * @param p_source Signals to add by name, or NULL for none. See pifCollectSignal_Init().
  * @param count Entries of p_source.
- * @param size Buffer size in bytes. Each change takes 10 bytes, and 21 bytes is the least.
+ * @param size Buffer size in bytes, split evenly among the cores (7.1). Each change takes 10 bytes, and every core's share needs 21 of them at the least.
  * @param p_buffer Buffer of size bytes.
  * @return TRUE on success, otherwise FALSE.
  */

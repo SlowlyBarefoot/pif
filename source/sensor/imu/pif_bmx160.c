@@ -174,8 +174,7 @@ BOOL pifBmx160_Config(PifBmx160 *p_owner, PifId id, PifImuSensor *p_imu_sensor)
 	if (!pifDeviceReg_ReadRegByte(p_owner->_p_device, BMX160_REG_GYR_RANGE, &data)) return FALSE;
 	_changeGyroRange(p_imu_sensor, data & BMX160_GR_GYR_RANGE_MASK);
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->temp_scale = 1;
 	p_owner->__p_imu_sensor = p_imu_sensor;
 

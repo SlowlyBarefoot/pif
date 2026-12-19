@@ -58,8 +58,7 @@ BOOL pifQmc5883_Init(PifQmc5883 *p_owner, PifId id, PifI2cPort *p_i2c, PifContex
     if (!pifDeviceReg_ReadRegBit8(p_owner->_p_device, QMC5883_REG_CONTROL_1, QMC5883_RNG_MASK, &data)) goto fail;
     _changeGain(p_imu_sensor, data);
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->__p_imu_sensor = p_imu_sensor;
 
 	p_imu_sensor->_measure |= IMU_MEASURE_MAGNETO;

@@ -4,8 +4,8 @@
 #include <stdio.h>
 
 
-// Only pif_sequence.c is linked, so the globals normally defined in pif.c live here.
-PifError pif_error = E_SUCCESS;
+// Only pif_sequence.c is linked, so the core state normally defined in pif.c lives here.
+PifCore pif_core[PIF_CORE_COUNT] = { { .error = E_SUCCESS, .id = PIF_CORE_ID_FIRST(0) } };
 volatile uint32_t pif_cumulative_timer1ms = 0;
 
 // Works regardless of NDEBUG, and reports where the failure happened.

@@ -105,8 +105,7 @@ BOOL pifRcSumd_Init(PifRcSumd* p_owner, PifId id)
 
 	memset(p_owner, 0, sizeof(PifRcSumd));
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+    p_owner->parent._id = pif_GetId(id);
 	p_owner->parent._channel_count = PIF_SUMD_CHANNEL_COUNT;
 	p_owner->parent._failsafe = TRUE;
 	p_owner->parent._max_frame_period = SUMD_MAX_FRAME_PERIOD;

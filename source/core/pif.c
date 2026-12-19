@@ -9,30 +9,49 @@
 
 // Core runtime globals, timekeeping, and shared utility functions.
 
-PifError pif_error = E_SUCCESS;
+// pif_error, pif_timer1us and pif_performance are macros over this array (pif.h, multicore 4.2).
+// The ID of core n starts its own range, so that the pif_GetId() of a module's _Init() needs no atomic (4.4).
+// Core 0 is ready before pif_Init(), as the single ID counter was: a module built before it still gets an ID.
+// The other cores take their range in pif_Init(), which runs before any of them is launched (5.2).
+PifCore pif_core[PIF_CORE_COUNT] = {
+	{ .error = E_SUCCESS, .id = PIF_CORE_ID_FIRST(0) }
+};
+
+#if PIF_CORE_COUNT > 1
+	PIF_SHARED PifCoreHandshake pif_core_hs[PIF_CORE_COUNT];
+	PIF_SHARED PifCoreStat pif_core_stat[PIF_CORE_COUNT];
+
+	// What pif_CoreBegin() read, to judge the readings of the other cores against (5.2).
+	static uint32_t s_core_begin_time = 0UL;
+#endif
 
 volatile PifState pif_state = PST_NONE;
 
-uint32_t pif_timer1us = 0L;
-volatile uint16_t pif_timer1ms = 0;
-volatile uint32_t pif_timer1sec = 0L;
-volatile PifDateTime pif_datetime;
+// The time base. One core advances it and every core reads it (3.1, 3.2), so on a part with a cache the
+// port has to place these where they are uncached or coherent in hardware.
+PIF_SHARED volatile uint16_t pif_timer1ms = 0;
+PIF_SHARED volatile uint32_t pif_timer1sec = 0L;
+PIF_SHARED volatile PifDateTime pif_datetime;
 
-volatile uint32_t pif_cumulative_timer1ms = 0L;
+PIF_SHARED volatile uint32_t pif_cumulative_timer1ms = 0L;
 
-PifPerformance pif_performance = {
-		._count = 0,
-		._task_time1us = 0UL,
-		._max_delay = 0UL,
-		._miss_count = 0UL,
-		._task_load = 0,
-		.__state = FALSE,
-#ifdef PIF_DEBUG
-		.__max_loop_time1us = 0UL
+#if PIF_CORE_COUNT > 1
+
+	// The four above are one value, not four: a reader that catches a second rolling over between two of them
+	// gets a time that never was. Interrupts off was enough for one core, but it does not stop the tick of
+	// another (3.3), so they are published as a slot with a version instead (5.6). Odd means a write is in
+	// progress; pif_GetDateTime() does the retry.
+	PIF_SHARED volatile uint32_t pif_time_version = 0L;
+
+	#define PIF_TIME_WRITE_BEGIN()	do { pif_time_version++; PIF_MEM_BARRIER(); } while (0)
+	#define PIF_TIME_WRITE_END()	do { PIF_MEM_BARRIER(); pif_time_version++; } while (0)
+
+#else
+
+	#define PIF_TIME_WRITE_BEGIN()
+	#define PIF_TIME_WRITE_END()
+
 #endif
-};
-
-PifId pif_id = 1;
 
 PifActTimer1us pif_act_timer1us = NULL;
 
@@ -80,10 +99,26 @@ BOOL pif_Init(PifActTimer1us act_timer1us, PifActSetup act_port_setup, PifActSet
 
 	pif_act_timer1us = act_timer1us;
 
+#if PIF_CORE_COUNT > 1
+	// The range of every other core, before any of them is launched (4.4). Core 0 already has its own.
+	for (int core = 1; core < PIF_CORE_COUNT; core++) {
+		if (!pif_core[core].id) pif_core[core].id = PIF_CORE_ID_FIRST(core);
+	}
+#endif
+
 	pif_datetime.month = 1;
 	pif_datetime.day = 1;
 
-	// The time base runs from here, so that the setups can wait with pif_Delay1ms().
+#if PIF_CORE_COUNT > 1
+	// Before the assignment below, never after it. That assignment is the gate the other cores wait on in
+	// pif_InitCore(), and on a chip where every core comes out of reset into an entry point of its own, a
+	// core can answer the moment the gate opens. Clearing the slots from the port, after this core's own
+	// setup has begun, would wipe an answer that has already arrived (5.2).
+	pif_CoreBegin();
+#endif
+
+	// The time base runs from here, so that the setups can wait with pif_Delay1ms(). With more than one core
+	// it is also the gate that releases the others into their own setups.
 	pif_state = PST_TIMER;
 	if (!(*act_port_setup)()) goto fail;
 	if (act_app_setup && !(*act_app_setup)()) goto fail;
@@ -96,18 +131,165 @@ fail:
 	return FALSE;
 }
 
+#if PIF_CORE_COUNT > 1
+
+BOOL pif_InitCore(PifActSetup act_port_setup, PifActSetup act_app_setup)
+{
+	if (!act_port_setup) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+	// How this core got here is the one part of the startup that differs from chip to chip, and the two
+	// shapes arrive in different states. Where the first core launches this one by handing it an entry
+	// point, pif_Init() is long past the gate by then and this loop does not spin once. Where every core
+	// comes out of reset into an entry point of its own, this core can arrive before pif_act_timer1us is
+	// even wired, and pif_CoreReady() below would call through a null pointer. Waiting covers both.
+	//
+	// pif_Init() opens the gate before it runs a single setup, so the only way past here is for it never to
+	// have been called -- a build that brought this core up without a first core at all.
+	while (pif_state < PST_TIMER) {}
+
+	// The first core is at PST_TIMER, so the time base is running and these setups may wait with
+	// pif_Delay1ms() exactly as the ones of pif_Init() may.
+	if (!(*act_port_setup)()) goto fail;
+	if (act_app_setup && !(*act_app_setup)()) goto fail;
+
+	pif_CoreReady();
+
+	// The first core raises PST_RUNNING once every slot has answered, and lowers it to PST_NONE instead when
+	// a setup of its own failed. Waiting on "below PST_RUNNING" would not tell the two apart: it would park
+	// this core for good, with its slot left standing for that core's pif_Exit() to wait on.
+	while (pif_state == PST_TIMER) {}
+	if (pif_state == PST_RUNNING) return TRUE;
+
+fail:
+	// Nothing of this core is left for the startup to wait for. The slot may never have been raised, in
+	// which case lowering it again costs nothing.
+	pifTaskManager_Clear();
+	PIF_MEM_BARRIER();
+	pif_core_hs[PIF_CORE_ID()].v.state = PST_NONE;
+	return FALSE;
+}
+
+#endif
+
 void pif_Exit()
 {
 	pif_state = PST_NONE;
+
+#if PIF_CORE_COUNT > 1
+	// Lowering pif_state is only the request. Each core sees it on its next pass through
+	// pifTaskManager_Loop(), tears its own scheduler down and lowers its slot, and nothing shared may be
+	// freed before all of them have (5.3). Startup and shutdown are the only two places that need this.
+	PIF_MEM_BARRIER();
+	if (pif_act_timer1us) {
+		uint32_t start = (*pif_act_timer1us)();
+
+		while (!pif_CoreStopped()) {
+			if ((uint32_t)((*pif_act_timer1us)() - start) > PIF_CORE_STOP_TIMEOUT_US) {
+				pif_error = E_TIMEOUT;
+				break;
+			}
+		}
+	}
+	pif_core_hs[PIF_CORE_ID()].v.state = PST_NONE;
+#endif
+
 	pifTaskManager_Clear();
 }
 
-void pif_sigTimer1ms()
+#if PIF_CORE_COUNT > 1
+
+void pif_CoreBegin()
+{
+	for (int core = 0; core < PIF_CORE_COUNT; core++) {
+		pif_core_hs[core].v.state = PST_NONE;
+		pif_core_hs[core].v.core = 0;
+		pif_core_hs[core].v.signature = 0UL;
+		pif_core_hs[core].v.timer1us = 0UL;
+	}
+	s_core_begin_time = (*pif_act_timer1us)();
+	// Every slot is clear before the first core is launched, so a READY cannot be read as left over.
+	PIF_MEM_BARRIER();
+}
+
+void pif_CoreReady()
+{
+	PifCoreHandshake *p_hs = &pif_core_hs[PIF_CORE_ID()];
+
+	p_hs->v.core = PIF_CORE_ID();
+	p_hs->v.signature = PIF_CORE_SIGNATURE;
+	p_hs->v.timer1us = (*pif_act_timer1us)();
+	// The payload is in place before the state that says to read it.
+	PIF_MEM_BARRIER();
+	p_hs->v.state = PST_TIMER;
+}
+
+BOOL pif_CoreStopped()
+{
+	int core;
+
+	PIF_MEM_BARRIER();
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		if (core == (int)PIF_CORE_ID()) continue;
+		if (pif_core_hs[core].v.state != PST_NONE) return FALSE;
+	}
+	return TRUE;
+}
+
+BOOL pif_CoreCheck()
+{
+	uint32_t span = (*pif_act_timer1us)() - s_core_begin_time;
+	int core;
+
+	PIF_MEM_BARRIER();
+	for (core = 0; core < PIF_CORE_COUNT; core++) {
+		PifCoreHandshake *p_hs = &pif_core_hs[core];
+
+		if (core == (int)PIF_CORE_ID()) continue;
+
+		// Nothing in the slot: that core has not started, or it wrote into another core's slot
+		// because two images were built with the same number.
+		if (p_hs->v.state < PST_TIMER) {
+			pif_error = E_INVALID_STATE;
+			return FALSE;
+		}
+		if (p_hs->v.core != core) {
+			pif_error = E_INVALID_ID;
+			return FALSE;
+		}
+		// One core built against a different pif version, core count or shared layout (2.2).
+		if (p_hs->v.signature != PIF_CORE_SIGNATURE) {
+			pif_error = E_WRONG_DATA;
+			return FALSE;
+		}
+		// The reading of that core has to fall inside the window this core measured. A counter of
+		// its own starts from its own launch and lands before the beginning of the window, which the
+		// unsigned subtraction turns into a value larger than the span. The subtraction is also what
+		// keeps the test right across the 32-bit wrap (3.1, 5.2).
+		if ((uint32_t)(p_hs->v.timer1us - s_core_begin_time) > span) {
+			pif_error = E_WRONG_DATA;
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+#endif	// PIF_CORE_COUNT > 1
+
+// Advances the shared time base one millisecond and tells which boundaries that crossed, as the bits of
+// PifPerformance.__state: 1 for the millisecond, 2 for the second, 4 for the minute.
+//
+// Only the core that owns the time base runs this (docs/specs/pif-multicore.md 3.2). Letting every core run
+// it would make the clock run as many times too fast as there are cores and give pif_datetime several writers.
+static uint8_t _advanceTime()
 {
 	uint8_t days;
 	uint16_t year;
+	uint8_t state = 1;
 
-	if (pif_state < PST_TIMER) return;
+	PIF_TIME_WRITE_BEGIN();
 
 	pif_cumulative_timer1ms++;
     pif_timer1ms++;
@@ -147,14 +329,61 @@ void pif_sigTimer1ms()
     		}
 
 #ifdef PIF_DEBUG
-        	pif_performance.__state |= 4;
-#endif			
+        	state |= 4;
+#endif
     	}
 
-    	pif_performance.__state |= 2;
+    	state |= 2;
     }
 
-   	pif_performance.__state |= 1;
+	PIF_TIME_WRITE_END();
+   	return state;
+}
+
+#if PIF_CORE_COUNT > 1
+
+	/// The core that advances the shared time base. pif_Init() runs there and raises PST_TIMER (5.2), so this is
+	/// not a setting: it is where the time base already starts.
+	#define PIF_TIME_CORE	0
+
+// The heartbeat of a core that does not own the time base (3.2). It counts its own ticks, because the second
+// and the minute of the shared clock belong to another core and reading them here would be a shared read of
+// state this core must not depend on. What consumes these bits - the loop statistics of pif_task_manager.c -
+// is core local, so boundaries that differ a little between cores do no harm.
+static uint8_t _heartbeat()
+{
+	PifCore *p_core = &pif_core[PIF_CORE_ID()];
+	uint8_t state = 1;
+
+	p_core->tick1ms++;
+	if (p_core->tick1ms >= 1000) {
+		p_core->tick1ms = 0;
+
+		p_core->tick1sec++;
+		if (p_core->tick1sec >= 60) {
+			p_core->tick1sec = 0;
+	#ifdef PIF_DEBUG
+			state |= 4;
+	#endif
+		}
+
+		state |= 2;
+	}
+
+	return state;
+}
+
+#endif	// PIF_CORE_COUNT > 1
+
+void pif_sigTimer1ms()
+{
+	if (pif_state < PST_TIMER) return;
+
+#if PIF_CORE_COUNT > 1
+	pif_performance.__state |= (PIF_CORE_ID() == PIF_TIME_CORE) ? _advanceTime() : _heartbeat();
+#else
+	pif_performance.__state |= _advanceTime();
+#endif
 }
 
 BOOL pif_SetDateTime(const PifDateTime* p_datetime)
@@ -179,12 +408,55 @@ BOOL pif_SetDateTime(const PifDateTime* p_datetime)
 		return FALSE;
 	}
 
-	// pif_sigTimer1ms() may run from an interrupt, so the fields change together.
+	// pif_sigTimer1ms() may run from an interrupt, so the fields change together. The version says the same
+	// to the other cores, which interrupts off does not reach (3.3).
 	state = pif_IrqDisable();
+	PIF_TIME_WRITE_BEGIN();
 	pif_datetime = *p_datetime;
 	pif_timer1ms = p_datetime->millisecond;
+	PIF_TIME_WRITE_END();
 	pif_IrqRestore(state);
 	return TRUE;
+}
+
+BOOL pif_GetDateTime(PifDateTime *p_datetime, uint16_t *p_timer1ms)
+{
+#if PIF_CORE_COUNT > 1
+	uint32_t version;
+	int tries = PIF_TIME_READ_TRIES;
+#else
+	uint32_t state;
+#endif
+
+	if (!p_datetime) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+
+#if PIF_CORE_COUNT > 1
+	// The writer holds the slot for the few instructions of _advanceTime(), once a millisecond, so a retry
+	// is rare and a second one all but impossible. The count is there to bound a reader whose time core has
+	// stopped halfway, not because the loop is expected to turn.
+	do {
+		version = pif_time_version;
+		PIF_MEM_BARRIER();
+		*p_datetime = *(PifDateTime *)&pif_datetime;
+		if (p_timer1ms) *p_timer1ms = pif_timer1ms;
+		PIF_MEM_BARRIER();
+		if (!(version & 1) && version == pif_time_version) return TRUE;
+	} while (--tries > 0);
+
+	// What the last try read is left where it is: a reading that may be torn says more than nothing at all,
+	// and a caller that only wants to print a time can ignore the answer.
+	pif_error = E_TIMEOUT;
+	return FALSE;
+#else
+	state = pif_IrqDisable();
+	*p_datetime = *(PifDateTime *)&pif_datetime;
+	if (p_timer1ms) *p_timer1ms = pif_timer1ms;
+	pif_IrqRestore(state);
+	return TRUE;
+#endif
 }
 
 void pif_Delay1ms(uint32_t delay)

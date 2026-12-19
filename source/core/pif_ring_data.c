@@ -62,8 +62,7 @@ BOOL pifRingData_Init(PifRingData* p_owner, PifId id, uint16_t data_size, uint16
 	    goto fail;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
     p_owner->_data_size = data_size;
     p_owner->_data_count = data_count;
     return TRUE;

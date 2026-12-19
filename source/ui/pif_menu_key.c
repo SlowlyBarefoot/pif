@@ -28,8 +28,7 @@ BOOL pifMenuKey_Init(PifMenuKey *p_owner, PifId id, const char *p_keymap)
 
 	memset(p_owner, 0, sizeof(PifMenuKey));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_key_hook.evt_pressed = _evtKeyPressed;
 	p_owner->_key_hook.evt_repeated = _evtKeyRepeated;
 

@@ -139,7 +139,7 @@ BOOL pifMpu6500Aux_Init(PifMpu6500Aux *p_owner, PifId id, PifMpu6500 *p_mpu, uin
 
 	memset(p_owner, 0, sizeof(PifMpu6500Aux));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
+	id = pif_GetId(id);
 	p_owner->_id = id;
 	p_owner->_p_master = p_mpu->_p_device;
 	p_owner->_addr = addr;

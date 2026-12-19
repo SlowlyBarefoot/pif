@@ -153,8 +153,7 @@ BOOL pifBattery_Init(PifBattery* p_owner, PifId id, const PifBatteryConfig* p_co
 
 	memset(p_owner, 0, sizeof(PifBattery));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_state = BAS_NOT_PRESENT;
 	p_owner->__config = *p_config;
 	pifPtFilter_Init(&p_owner->__voltage_lpf, 1, 1.0f, 0.01f);

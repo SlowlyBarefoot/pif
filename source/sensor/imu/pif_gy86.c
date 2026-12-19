@@ -136,8 +136,7 @@ BOOL pifGy86_Init(PifGy86* p_owner, PifId id, PifI2cPort* p_i2c, PifGy86Param* p
         		p_param->ms5611_evt_read, FALSE, NULL)) goto fail;
     }
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	// The magnetometer is read through the MPU-6050 from here on, so the IMU sensor gets this driver in
 	// place of the one pifHmc5883_Init() registered.

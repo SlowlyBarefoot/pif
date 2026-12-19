@@ -217,8 +217,7 @@ BOOL pifSensorModulated_Init(PifSensorModulated* p_owner, PifId id, uint8_t chan
 		return FALSE;
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	// TM_EXTERNAL: released by pifSensorModulated_Start() and then by the time each step returns.
 	p_owner->_p_task = pifTaskManager_Add(PIF_ID_AUTO, TM_EXTERNAL, 0, _doTask, p_owner, FALSE);

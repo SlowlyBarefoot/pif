@@ -55,8 +55,7 @@ BOOL pifMenuText_Init(PifMenuText *p_owner, PifId id, uint8_t rows, uint8_t cols
 	p_owner->__p_attr = (uint8_t *)(p_owner->__p_shown + (uint16_t)rows * stride);
 	p_owner->__p_shown_attr = p_owner->__p_attr + rows;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 
 	// The rows start blank and nothing is shown of them, so the first round writes the display in full.
 	pifMenuText_Blank(p_owner);

@@ -221,8 +221,7 @@ BOOL pifCanStream_Init(PifCanStream *p_owner, PifId id, PifCan *p_can, uint32_t 
 	pifRingBuffer_SetName(&p_owner->_rx_buffer, "CRB");
 
 	pifTransport_Init(&p_owner->parent, &c_transport_ops);
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_p_can = p_can;
 	p_owner->_tx_id = tx_id;
 	p_owner->_rx_id = rx_id;

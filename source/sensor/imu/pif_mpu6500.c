@@ -62,8 +62,7 @@ BOOL pifMpu6500_Config(PifMpu6500* p_owner, PifId id, PifImuSensor* p_imu_sensor
     	if (!pifDeviceReg_WriteRegByte(p_owner->_p_device, MPU6500_REG_PWR_MGMT_1, data)) return FALSE;
     }
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->temp_scale = 1;
 	p_owner->__p_imu_sensor = p_imu_sensor;
 

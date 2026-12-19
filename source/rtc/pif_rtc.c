@@ -57,14 +57,11 @@ static uint32_t _doTask(PifTask *p_task)
 {
 	PifRtc *p_owner = (PifRtc *)p_task->_p_context;
 	PifDateTime rtc, now;
-	uint32_t state;
 	int32_t diff;
 
 	if (!(*p_owner->__act_read)(p_owner, &rtc)) return 0;
 
-	state = pif_IrqDisable();
-	now = *(PifDateTime *)&pif_datetime;
-	pif_IrqRestore(state);
+	pif_GetDateTime(&now, NULL);
 
 	// The chip ticks the second first when the system clock is slow, or when the last load set millisecond 0
 	// before the tick of the chip. A system clock 1 second ahead is left alone, as it can be the same instant
@@ -87,8 +84,7 @@ BOOL pifRtc_Init(PifRtc *p_owner, PifId id, PifActRtcRead act_read, PifActRtcWri
 
 	memset(p_owner, 0, sizeof(PifRtc));
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->__act_read = act_read;
 	p_owner->__act_write = act_write;
 	return TRUE;

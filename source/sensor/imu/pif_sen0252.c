@@ -91,8 +91,7 @@ BOOL pifSen0252_Init(PifSen0252 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t i
 	if (!_setupImu(p_owner, p_param)) goto fail;
 	if (!_setupBaro(p_owner, p_param)) goto fail;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	return TRUE;
 
 fail:

@@ -439,8 +439,7 @@ BOOL pifVl53l1x_Init(PifVl53l1x *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t a
 	// gives for it, so the budget is written again here and _timing_budget is then the truth.
 	if (!_writeTimingBudget(p_owner, p_owner->_timing_budget)) goto fail;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	return TRUE;
 
 fail:

@@ -149,8 +149,7 @@ BOOL pifBmi270_Config(PifBmi270* p_owner, PifId id, PifImuSensor* p_imu_sensor)
 	if (!_readRegs(p_owner, BMI270_REG_GYR_RANGE, &data, 1)) return FALSE;
 	_changeGyroRange(p_imu_sensor, data & BMI270_GR_GYR_RANGE_MASK);
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->temp_scale = 1;
 	p_owner->__p_imu_sensor = p_imu_sensor;
 

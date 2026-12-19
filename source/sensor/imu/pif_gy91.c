@@ -134,8 +134,7 @@ BOOL pifGy91_Config(PifGy91 *p_owner, PifId id, PifGy91Param *p_param, PifImuSen
 #endif
 	}
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->__p_imu_sensor = p_imu_sensor;
 
 	if (!_setupMpu(p_owner, p_param)) return FALSE;

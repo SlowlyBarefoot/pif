@@ -25,8 +25,7 @@ BOOL pifSensorThreshold_Init(PifSensorThreshold* p_owner, PifId id, SWITCH init_
 
     PifSensor *p_parent = &p_owner->parent;
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_parent->_id = id;
+    p_parent->_id = pif_GetId(id);
     p_parent->_init_state = init_state ? ON : OFF;
     p_parent->_curr_state = p_parent->_init_state;
 	p_parent->__act_acquire = act_acquire;

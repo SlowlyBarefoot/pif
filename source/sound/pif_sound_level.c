@@ -98,8 +98,7 @@ BOOL pifSoundLevel_Init(PifSoundLevel *p_owner, PifId id, uint32_t sample_rate_h
 
 	p_parent = &p_owner->parent;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_parent->_id = id;
+	p_parent->_id = pif_GetId(id);
 	p_parent->_init_state = OFF;
 	p_parent->_curr_state = OFF;
 

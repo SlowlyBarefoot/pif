@@ -173,8 +173,7 @@ static void _initDevice(PifSpiDevice *p_device, PifSpiPort *p_port, PifId id, ui
 		PifSpiDeviceType type, PifContext *p_context)
 {
 	memset(p_device, 0, SPI_DEVICE_SIZE);
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_device->_id = id;
+	p_device->_id = pif_GetId(id);
 	p_device->_type = type;
 	p_device->_p_port = p_port;
 	p_device->_p_context = p_context;
@@ -506,8 +505,7 @@ BOOL pifSpiPort_Init(PifSpiPort *p_owner, PifId id, uint8_t device_count)
 	}
 
 	memset(p_owner, 0, sizeof(PifSpiPort));
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	// One list of devices, every place the size of the larger kind, so a device of either goes in one.
 	// Nothing of a device is allocated apart, so nothing of it has to be freed when it leaves: the list
 	// needs no clear event.

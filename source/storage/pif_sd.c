@@ -34,8 +34,7 @@ BOOL pifSd_Init(PifSd *p_owner, PifId id, PifSdBus bus, const PifSdOps *p_ops)
 	}
 
 	memset(p_owner, 0, sizeof(PifSd));
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_bus = bus;
 	p_owner->_bus_width = 1;
 	p_owner->init_timeout = 1000;

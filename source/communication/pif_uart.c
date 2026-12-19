@@ -303,8 +303,7 @@ BOOL pifUart_Init(PifUart* p_owner, PifId id, uint32_t baudrate)
 	memset(p_owner, 0, sizeof(PifUart));
 	pifTransport_Init(&p_owner->parent, &c_transport_ops);
 
-    if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+    p_owner->_id = pif_GetId(id);
     p_owner->_baudrate = baudrate;
     p_owner->_transfer_time = 1000000L * 10 / baudrate;
     p_owner->_frame_size = 1;

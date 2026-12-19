@@ -328,8 +328,7 @@ BOOL pifMs5611_Init(PifMs5611 *p_owner, PifId id, PifI2cPort *p_i2c, uint8_t add
 	}
 	if (!_checkProm(p_owner)) goto fail;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
     return TRUE;
 
 fail:

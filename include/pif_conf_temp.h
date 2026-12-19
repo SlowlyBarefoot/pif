@@ -34,6 +34,84 @@
 //#define PIF_USE_CRC8_DVB_S2_TABLE
 
 
+// -------- Multicore ----------------------------
+
+// The five a port owes pif to run a scheduler on every core (docs/specs/pif-multicore.md 4.1). Leave the
+// whole block out and the target stays single core at no cost: PIF_CORE_ID() folds to 0, the index into
+// pif_core[] folds away with it, and the barrier and the padding disappear.
+//
+// They are meant to be set together. Define PIF_CORE_COUNT and leave PIF_CORE_ID(), PIF_MEM_BARRIER() or
+// PIF_SHARED out and the build stops, which is what should happen. PIF_CACHE_LINE is the one that does
+// not: a name no one defined counts as 0 in an #if, so a line forgotten there means no padding and false
+// sharing that nothing reports.
+
+//#define PIF_CORE_COUNT					1		// Cores that run a scheduler of their own
+//#define PIF_CORE_ID()						0		// This core's number, 0 to PIF_CORE_COUNT - 1
+//#define PIF_MEM_BARRIER()							// Between publishing a record and reading it
+//#define PIF_SHARED								// Section of what crosses the boundary
+//#define PIF_CACHE_LINE					0		// Bytes of a cache line, 0 where there is no cache
+
+// How long pif_Exit() waits for the other cores to leave their loops (5.3). Past it pif_error is E_TIMEOUT
+// and the teardown goes on anyway: by then that core has already failed, and waiting longer would take the
+// whole system with it. Raise it for a board whose tasks hold on longer than this.
+//#define PIF_CORE_STOP_TIMEOUT_US			100000UL
+
+// How often pifTaskManager_Loop() refreshes this core's handshake slot (5.2). The slot is the core's sign
+// of life and the reading pif_CoreCheck() compares rates with, so pif keeps it fresh itself and neither the
+// port nor the application needs a task for it. Raise it on a core whose loop is tight and whose shared
+// memory is uncached, lower it for a sharper sign of life.
+//#define PIF_CORE_HEARTBEAT_US				1000UL
+
+// Reads pif_GetDateTime() gives the time base before it gives up (3.3). The core that owns the base writes
+// it once a millisecond, so one retry is already generous; raise it only where long interrupts hold a
+// reader off.
+//#define PIF_TIME_READ_TRIES				8
+
+// Examples. Model A is one image on identical cores, each asking at run time which of them it is; model B
+// is an image per core, where the number is a compile time constant (2.2).
+//
+// RP2350 (Raspberry Pi Pico 2), two Cortex-M33, model A. No data cache, so there is nothing to place and
+// nothing to pad. 0xd0000000 is CPUID of the SIO block, the one register the two cores read differently.
+//
+//		#define PIF_CORE_COUNT		2
+//		#define PIF_CORE_ID()		(*(volatile unsigned int *)0xd0000000u)
+//		#define PIF_MEM_BARRIER()	__asm volatile ("dmb 0xF" ::: "memory")
+//		#define PIF_SHARED
+//		#define PIF_CACHE_LINE		0
+//
+// ESP32-S3, two Xtensa LX7, model A. Both cores reach internal SRAM directly and the cache is for flash
+// and PSRAM, so PIF_SHARED stays empty as long as what they share is in internal RAM. A ring put in PSRAM
+// is another matter and needs a section of its own.
+//
+//		#define PIF_CORE_COUNT		2
+//		#define PIF_CORE_ID()		xPortGetCoreID()
+//		#define PIF_MEM_BARRIER()	__atomic_thread_fence(__ATOMIC_SEQ_CST)
+//		#define PIF_SHARED
+//		#define PIF_CACHE_LINE		0
+//
+// STM32H755, Cortex-M7 and Cortex-M4, model B. Build each image with its own number, -DPIF_CORE_SELF=0 and
+// -DPIF_CORE_SELF=1. The M7 has a data cache and the M4 has none, so what they share has to sit in memory
+// the MPU marks uncached, SRAM4 of domain D3 for instance, and keep a cache line to itself. Getting that
+// wrong does not fail: it reads stale. Both images must agree on PIF_CORE_COUNT and on anything that
+// changes a layout crossing the boundary, which pif_CoreCheck() tests at startup.
+//
+//		#define PIF_CORE_COUNT		2
+//		#define PIF_CORE_ID()		PIF_CORE_SELF
+//		#define PIF_MEM_BARRIER()	__DMB()
+//		#define PIF_SHARED			__attribute__((section(".shared_ram")))
+//		#define PIF_CACHE_LINE		32
+//
+// A desktop build, for trying the partitioning before there is hardware (10.1). The number belongs to the
+// thread and not to the CPU: read it from the CPU and the OS moving a thread would hand it another core's
+// scheduler in the middle of a loop. Pin the threads and keep the number in a thread local.
+//
+//		#define PIF_CORE_COUNT		2
+//		#define PIF_CORE_ID()		hostCoreId()	// a _Thread_local, set as each thread starts
+//		#define PIF_MEM_BARRIER()	__atomic_thread_fence(__ATOMIC_SEQ_CST)
+//		#define PIF_SHARED
+//		#define PIF_CACHE_LINE		64				// x86-64; false sharing costs more here than on an MCU
+
+
 // -------- pifAdc -------------------------------
 
 //#define PIF_ADC_MAX_CHANNELS				8
@@ -121,6 +199,14 @@
 // Leaves the VCD output out (CSM_LOG, CSM_BUFFER and their functions), when every capture goes to a backend
 // attached with pifCollectSignal_AttachBackend(). It saves the formatting code and what it links in.
 //#define PIF_COLLECT_SIGNAL_NO_VCD
+
+// With more than one core, the core that drains the per-core buffers and writes the dump out (7.1). The
+// counterpart of PIF_LOG_CORE: any core may put a change in and each puts it in a buffer of its own, and
+// this one takes them out. pifCollectSignal_InitHeap() and pifCollectSignal_InitStatic() make the transfer
+// task, so they belong to this core and answer E_WRONG_CORE anywhere else. Every image has to name the
+// same one. It may differ from PIF_LOG_CORE only when a backend takes the captures; without one the dump
+// leaves through the log and pifCollectSignal_Start() refuses the pair.
+//#define PIF_COLLECT_SIGNAL_CORE			0
 
 // Tags: values the application gives with a change (pifCollectSignal_SetTagSet(), pifCollectSignal_PutTagged()),
 // passed to a backend that writes them, the trace or the recorder of PIF Pro, whose monitor/pif_tag.h defines the
@@ -286,6 +372,17 @@
 //#define PIF_LOG_COMMAND
 
 //#define PIF_LOG_LINE_SIZE					80
+
+// With more than one core, the core that holds the log device. The other cores format their line, put it
+// in a ring and return, and this one prints them in the order their time stamps give (7.2). Which core it
+// is belongs to the board: only the person who wired the UART knows where it is easiest to drive. Every
+// image has to name the same one.
+//#define PIF_LOG_CORE						0
+
+// Bytes each of the other cores keeps its lines in until the log core takes them (7.2). Size it from the
+// worst burst times the period the log core runs at; pifLog_RemotePeak() says how close it came and
+// pifLog_RemoteLost() how often it was not enough.
+//#define PIF_LOG_CORE_RING_SIZE			512
 
 
 // -------- pifMenuControl -----------------------

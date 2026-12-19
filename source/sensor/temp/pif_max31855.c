@@ -115,8 +115,7 @@ BOOL pifMax31855_Init(PifMax31855 *p_owner, PifId id, PifSpiPort *p_port, PifCon
 	if (!p_reg) return FALSE;
 	p_owner->_p_device = p_reg;
 
-	if (id == PIF_ID_AUTO) id = pif_id++;
-    p_owner->parent._id = id;
+	p_owner->parent._id = pif_GetId(id);
 
     return TRUE;
 }

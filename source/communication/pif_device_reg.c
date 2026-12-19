@@ -4,8 +4,7 @@
 
 void pifDeviceReg_Init(PifDeviceReg *p_owner, PifId id, PifContext *p_context, const PifDeviceRegOps *p_ops)
 {
-	if (id == PIF_ID_AUTO) id = pif_id++;
-	p_owner->_id = id;
+	p_owner->_id = pif_GetId(id);
 	p_owner->_p_context = p_context;
 	p_owner->__p_ops = p_ops;
 	p_owner->_state = DRS_IDLE;
