@@ -19,6 +19,10 @@
  * itself, its echo and prompt, and what a command prints with LT_NONE go to the UART at once, so they keep
  * their order whatever is waiting in the buffer. When the output of a command is longer than the transmit
  * buffer of pifLog_AttachUart(), the rest of it and the prompt wait in the log buffer and go out in order.
+ *
+ * A command whose output is longer than the log buffer hands it over with pifLog_SetEmitter() instead of
+ * printing all of it in one go: the task of the log then asks it for the next piece whenever the transmit
+ * buffer has room, so the output waits on the UART rather than on a buffer large enough to hold it whole.
  */
 #ifndef PIF_LOG_H
 #define PIF_LOG_H
@@ -126,12 +130,31 @@ struct StPifLogSink
 	// Private
 	PifLogSink *__p_next;
 	uint32_t __read_pos;			///< Next piece of the log buffer it gets
+	uint32_t __lost;				///< Lines pushed out at __read_pos, told of before the next piece it gets
 };
 
 /**
  * @brief Gets a control character the command line does not handle itself.
  */
 typedef void (*PifEvtLogControlChar)(char ch);
+
+/**
+ * @brief Sends the next piece of an output handed over with pifLog_SetEmitter(). The task of the log calls
+ *        it whenever the transmit buffer of the UART has room, so what it prints with LT_NONE goes straight
+ *        to the terminal and no part of the output has to wait in the log buffer.
+ *
+ * It prints with pifLog_Print() and pifLog_Printf() as the command itself would, and returns as soon as it
+ * has written what fits in room: the next piece is a call of its own. Writing more than room is allowed but
+ * not free -- the rest waits in the log buffer as the output of an ordinary command does, and the next call
+ * comes only once the UART has caught up with it.
+ *
+ * @param p_context The object given to pifLog_SetEmitter().
+ * @param room Bytes the transmit buffer has free: at least PIF_LOG_LINE_SIZE, or all of a transmit buffer
+ *             smaller than that.
+ * @return TRUE while there is more to send, FALSE when the output is done. It is not called again after
+ *         FALSE, nor after a key on the terminal has stopped the output.
+ */
+typedef BOOL (*PifActLogEmit)(PifContext *p_context, uint16_t room);
 
 /**
  * @class StPifLogCmdEntry
@@ -243,6 +266,25 @@ void pifLog_AttachEvent(PifEvtLogControlChar evt_control_char);
  */
 void pifLog_SetEcho(BOOL echo);
 
+/**
+ * @brief Hands the rest of an output over to the task of the log, which asks act_emit for it piece by piece
+ *        as the transmit buffer of the UART makes room. A command processor calls it just before it returns,
+ *        instead of printing an output the log buffer would then have to hold whole, and the prompt waits
+ *        until the last piece has gone out. Only with PIF_LOG_COMMAND.
+ *
+ * The terminal takes one output at a time: this is refused while "log show", "log cat" or another emitter
+ * has it. A key on the terminal ends it, as it ends a dump, and act_emit is simply not called again -- so
+ * what it reads has to stay valid without it being told, which a table of parameters or of commands does.
+ *
+ * While it runs, the lines of the log itself wait in the log buffer as they do during a dump, so that the
+ * output comes out in one piece.
+ *
+ * @param act_emit Sends the next piece. It must not be NULL.
+ * @param p_context The object it acts on, or NULL.
+ * @return TRUE on success, FALSE with pif_error set when the terminal is busy.
+ */
+BOOL pifLog_SetEmitter(PifActLogEmit act_emit, PifContext *p_context);
+
 #endif
 
 /**
@@ -282,6 +324,14 @@ uint32_t pifLog_DropCount();
  * @brief Clears the count reported by pifLog_DropCount().
  */
 void pifLog_ResetDropCount();
+
+/**
+ * @brief The most the log buffer has ever held, in bytes, which is the size it has to be given to lose
+ *        nothing. The log command shows it under "log list", so a buffer is sized by measuring rather than
+ *        by guessing. It counts from the start of the log and pifLog_Clear() forgets it.
+ * @return Bytes of the high-water mark, 0 without a log buffer.
+ */
+uint16_t pifLog_BufferPeak();
 
 /**
  * @brief Writes a string, with a time stamp and the type letter for LT_INFO, LT_WARN, LT_ERROR and

@@ -310,13 +310,37 @@ static void _testOverflow(void)
     }
     CHECK(sink.parent.drop_count == 20);
 
+    // The loss is told where it happened, so that what arrives is not read as the whole of it. None of
+    // these pieces starts a line, so what was lost is the one line they were all part of.
     sink.refuse = FALSE;
     _drainAll();
-    CHECK(sink.count == 20);
-    CHECK(strncmp(sink.all, "L120|", 5) == 0);
+    CHECK(sink.count == 21);
+    CHECK(strstr(sink.all, "\n[... 1 line lost]L120|") == sink.all);
     CHECK(strcmp(sink.all + strlen(sink.all) - 5, "L139|") == 0);
 
+    // Said once: what follows the gap is not a gap.
+    pifLog_Print(LT_NONE, "tail");
+    _drainAll();
+    CHECK(strstr(sink.all + strlen("\n[... 1 line lost]"), "lost]") == NULL);
+
+    // Lines that are lines are counted as such, and the buffer says how full it ever got.
     pifLog_Clear();
+    CHECK(pifLog_InitHeap(160));
+    _initCollect(&sink);
+    CHECK(pifLog_AddSink(&sink.parent));
+    sink.refuse = TRUE;
+    for (i = 0; i < 40; i++) {
+        pif_Printf(text, sizeof(text), "\nrow %d", i + 100);
+        pifLog_Print(LT_NONE, text);
+    }
+    sink.refuse = FALSE;
+    _drainAll();
+    // A piece of "\nrow 1xx" takes 3 + 8 bytes, so 160 bytes hold 14 of the 40 lines.
+    CHECK(strstr(sink.all, "\n[... 26 lines lost]\nrow 126") == sink.all);
+    CHECK(pifLog_BufferPeak() == 14 * 11);
+
+    pifLog_Clear();
+    CHECK(pifLog_BufferPeak() == 0);
 }
 
 static void _testLateSinkAndChunks(void)
@@ -501,6 +525,65 @@ static int _cmdLines(int argc, char *argv[], const PifLogCmdEntry *p_entry)
     return PIF_LOG_CMD_NO_ERROR;
 }
 
+// Hands a long output over instead of printing it in one go, as "param all" does: the log buffer holds
+// none of it and the transmit buffer decides the pace.
+static int s_emit_row;
+
+static BOOL _emitRows(PifContext *p_context, uint16_t room)
+{
+    char text[40];
+
+    (void)p_context;
+    if (room < 27) return TRUE;         // a line of its own and the terminator; the task gives more than that
+    if (s_emit_row >= 40) {
+        pifLog_Print(LT_NONE, "\nend");
+        return FALSE;
+    }
+    pif_Printf(text, sizeof(text), "\nemit %d of the long output", s_emit_row + 10);
+    pifLog_Print(LT_NONE, text);
+    s_emit_row++;
+    return TRUE;
+}
+
+static int _cmdEmit(int argc, char *argv[], const PifLogCmdEntry *p_entry)
+{
+    (void)argc;
+    (void)argv;
+    (void)p_entry;
+    s_emit_row = 0;
+    if (!pifLog_SetEmitter(_emitRows, NULL)) return PIF_LOG_CMD_USER_ERROR;
+    return PIF_LOG_CMD_NO_ERROR;
+}
+
+// Lines of 100 bytes, more than the PIF_LOG_LINE_SIZE of room the task promises: one that goes over what it
+// was given waits in the log buffer, and the next line is asked for once the UART has caught up with it.
+static BOOL _emitWide(PifContext *p_context, uint16_t room)
+{
+    char text[110];
+    size_t length;
+
+    (void)p_context;
+    (void)room;
+    if (s_emit_row >= 10) return FALSE;
+    pif_Printf(text, sizeof(text), "\nwide %d ", s_emit_row + 10);
+    length = strlen(text);
+    memset(text + length, '.', 100 - length);
+    text[100] = 0;
+    pifLog_Print(LT_NONE, text);
+    s_emit_row++;
+    return TRUE;
+}
+
+static int _cmdEmitWide(int argc, char *argv[], const PifLogCmdEntry *p_entry)
+{
+    (void)argc;
+    (void)argv;
+    (void)p_entry;
+    s_emit_row = 0;
+    if (!pifLog_SetEmitter(_emitWide, NULL)) return PIF_LOG_CMD_USER_ERROR;
+    return PIF_LOG_CMD_NO_ERROR;
+}
+
 // A command on an object: each name of the table counts on its own counter.
 static int s_count_a, s_count_b;
 
@@ -515,9 +598,12 @@ static int _cmdCount(int argc, char *argv[], const PifLogCmdEntry *p_entry)
 
 static const PifLogCmdEntry kCommands[] = {
     { "log", pifLog_CmdLog, "Log outputs", "list | show <name> [lines] | cat <name>", NULL },
+    { "task", pifLog_CmdPrintTask, "Tasks", NULL, NULL },
     { "date", pifLog_CmdDate, "Date and time", "[<yyyy/mm/dd> [hh:mm[:ss]]]", NULL },
     { "hello", _cmdHello, "Says hello", NULL, NULL },
     { "lines", _cmdLines, "Prints more than the transmit buffer", NULL, NULL },
+    { "emit", _cmdEmit, "Hands a long output over", NULL, NULL },
+    { "wide", _cmdEmitWide, "Hands over lines longer than the room", NULL, NULL },
     { "acount", _cmdCount, "Counts on a", "[step]", &s_count_a },
     { "bcount", _cmdCount, "Counts on b", "[step]", &s_count_b },
     { "nothing", NULL, "Has no function", NULL, NULL },
@@ -687,6 +773,115 @@ static void _testCommandLong(void)
     _detachUart();
 }
 
+static void _testCommandEmit(void)
+{
+    CollectSink sink;
+    char expect[40];
+    char *p_pos = s_wire;
+    int i;
+
+    // 40 lines of 26 bytes are over 1KB, through a log buffer of 256 and a transmit buffer of 128.
+    CHECK(pifLog_InitHeap(256));
+    CHECK(pifLog_UseCommand(32, kCommands, "\n> "));
+    CHECK(_attachUart());
+    _initCollect(&sink);
+    CHECK(pifLog_AddSink(&sink.parent));
+    _loop(10);
+    _wireClear();
+
+    _type("emit\r");
+    _loop(4000);
+    for (i = 0; i < 40; i++) {
+        pif_Printf(expect, sizeof(expect), "\nemit %d of the long output", i + 10);
+        p_pos = strstr(p_pos, expect);
+        CHECK(p_pos != NULL);
+        if (!p_pos) break;
+    }
+    // Whole, in order, and the prompt behind it.
+    CHECK(strstr(s_wire, "\nend\n> ") != NULL);
+    CHECK(strcmp(s_wire + s_wire_len - 3, "\n> ") == 0);
+    CHECK(pifLog_DropCount() == 0);
+    CHECK(sink.count == 0);                 // the terminal only
+    // None of it went through the log buffer: that is what the emitter is for.
+    CHECK(pifLog_BufferPeak() == 0);
+
+    // A line of the log printed while it runs waits for the end of it, rather than landing in the middle.
+    _wireClear();
+    pifUart_PutRxData(&s_uart, (uint8_t*)"emit\r", 5);
+    _loop(3);
+    pifLog_Print(LT_INFO, "during");
+    _loop(4000);
+    CHECK(strstr(s_wire, "during") > strstr(s_wire, "\nend"));
+    CHECK(strstr(s_wire, "\nemit 10 of") != NULL);
+    CHECK(pifLog_DropCount() == 0);
+
+    // A key stops it, and the next command finds the terminal free.
+    _wireClear();
+    pifUart_PutRxData(&s_uart, (uint8_t*)"emit\r", 5);
+    _loop(3);
+    pifUart_PutRxData(&s_uart, (uint8_t*)"x", 1);
+    _loop(500);
+    CHECK(strstr(s_wire, "^C\n> ") != NULL);
+    CHECK(strstr(s_wire, "\nend") == NULL);
+    _wireClear();
+    _type("hello\r");
+    CHECK(strstr(s_wire, "hello\n\nhello\n> ") != NULL);
+
+    // A line longer than the room it was promised: it waits in the log buffer as the output of an
+    // ordinary command does, and the output still comes out whole and in order.
+    _wireClear();
+    _type("wide\r");
+    _loop(4000);
+    p_pos = s_wire;
+    for (i = 0; i < 10; i++) {
+        pif_Printf(expect, sizeof(expect), "\nwide %d ..", i + 10);
+        p_pos = strstr(p_pos, expect);
+        CHECK(p_pos != NULL);
+        if (!p_pos) break;
+    }
+    CHECK(strcmp(s_wire + s_wire_len - 3, "\n> ") == 0);
+    CHECK(strstr(s_wire, "lost]") == NULL);
+    CHECK(pifLog_DropCount() == 0);
+
+    // A transmit buffer smaller than PIF_LOG_LINE_SIZE is given whole to the emitter instead, so that the
+    // output does not wait for room it is never going to have.
+    CHECK(pifLog_AttachUart(&s_uart, 48));
+    _loop(10);
+    _wireClear();
+    _type("emit\r");
+    _loop(8000);
+    CHECK(strstr(s_wire, "\nemit 10 of the long output") != NULL);
+    CHECK(strstr(s_wire, "\nemit 49 of the long output") != NULL);
+    CHECK(strstr(s_wire, "\nend\n> ") != NULL);
+    CHECK(pifLog_DropCount() == 0);
+
+    pifLog_RemoveSink(&sink.parent);
+    _detachUart();
+}
+
+// "task" hands its list over the same way, from pifTaskManager_PrintEmit().
+static void _testCommandTask(void)
+{
+    CHECK(pifLog_InitHeap(256));
+    CHECK(pifLog_UseCommand(32, kCommands, "\n> "));
+    CHECK(_attachUart());
+    _loop(10);
+    _wireClear();
+
+    // A log buffer of 256 bytes against a list of more than that: whole, nothing lost, prompt behind it.
+    _type("task\r");
+    _loop(2000);
+    CHECK(strstr(s_wire, "Task count: ") != NULL);
+    CHECK(strstr(s_wire, "  ID Name ") != NULL);
+    CHECK(strstr(s_wire, "Log") != NULL);           // the task of the log is one of them
+    CHECK(strstr(s_wire, "TX") != NULL);
+    CHECK(strcmp(s_wire + s_wire_len - 3, "\n> ") == 0);
+    CHECK(strstr(s_wire, "lost]") == NULL);
+    CHECK(pifLog_DropCount() == 0);
+
+    _detachUart();
+}
+
 static void _testCommandShow(void)
 {
     FileSink file;
@@ -735,6 +930,7 @@ static void _testCommandShow(void)
 
     _type("log list\r");
     CHECK(strstr(s_wire, "ram: ") != NULL);
+    CHECK(strstr(s_wire, " bytes, peak ") != NULL);
     CHECK(strstr(s_wire, "uart: lost 0") != NULL);
     CHECK(strstr(s_wire, "sd: ") != NULL);
     _wireClear();
@@ -816,6 +1012,8 @@ int main(void)
         { "command date", _testCommandDate },
         { "command no echo", _testCommandNoEcho },
         { "command long", _testCommandLong },
+        { "command emit", _testCommandEmit },
+        { "command task", _testCommandTask },
         { "command show", _testCommandShow },
         { "dump stop", _testDumpStop },
 #endif

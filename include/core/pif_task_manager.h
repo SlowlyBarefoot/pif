@@ -542,9 +542,23 @@ uint16_t pifTaskManager_GetVcdLine(PifTaskVcd *p_owner, char *p_line, uint16_t s
 
 /**
  * @brief Logs every task with its mode, period and, with PIF_USE_BLOCK_TIME or PIF_USE_TASK_STATISTICS, its
- *        measurements, then the realtime figures and the load.
+ *        measurements, then the realtime figures and the load. The whole list in one go: a caller that has a
+ *        terminal to answer takes pifTaskManager_PrintEmit() instead.
  */
 void pifTaskManager_Print();
+
+#ifdef PIF_LOG_COMMAND
+
+/**
+ * @brief Hands that same list to the task of the log, which sends it a line at a time as the transmit buffer
+ *        of the terminal makes room (pifLog_SetEmitter()), so that a list of tens of tasks does not have to
+ *        fit in the log buffer. The command "task" (pifLog_CmdPrintTask()) is this. Only with
+ *        PIF_LOG_COMMAND.
+ * @return TRUE on success, FALSE when another output has the terminal, which leaves nothing printed.
+ */
+BOOL pifTaskManager_PrintEmit();
+
+#endif
 
 #endif	// PIF_NO_LOG
 

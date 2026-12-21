@@ -1816,14 +1816,44 @@ static const char* _dashText(char* p_text, uint32_t value, int width)
 //   TrgM   longest wait of a release by trigger, Dly longest lateness against the period
 //   Rate   runs per second over the last CPU load window
 // A '-' is a value that has not been measured.
-void pifTaskManager_Print()
+
+// Where that list has got to, so that it can go out a line at a time instead of all in one go: with
+// PIF_LOG_COMMAND pifTaskManager_PrintEmit() hands it to the task of the log, which asks for the next line
+// whenever the transmit buffer of the terminal has room (pifLog_SetEmitter()), and the log buffer holds
+// none of it. The tasks are counted rather than held as a node of the array, since one added or removed
+// between two lines would leave a node pointer behind; the handlers of the interrupts are only ever added,
+// so a pointer into them keeps. One cursor is enough: there is one terminal, and one listing on it.
+enum {
+	PRINT_LOAD,				// The count of the tasks and the load, the interrupts with it
+	PRINT_HEADING,
+	PRINT_TASK,				// One line a task, the first s_print.index of them done
+	PRINT_REALTIME,
+	PRINT_GUARD,
+	PRINT_ISR_HEADING,
+	PRINT_ISR,				// One line an interrupt handler
+	PRINT_CALLBACK,
+	PRINT_IDLE,
+	PRINT_END
+};
+
+static struct {
+	uint8_t stage;
+	int index;				// The task whose line comes next
+#ifdef PIF_USE_ISR_STATISTICS
+	PifTaskIsr *p_isr;		// The interrupt handler whose line comes next
+#endif
+} s_print;
+
+// Prints the next line of the list and says whether another one follows. A stage with nothing to print in
+// this build, or none left, falls through to the next one without printing.
+static BOOL _printStep(PifContext *p_context, uint16_t room)
 {
 	PifObjArrayIterator it;
 	// Longer than PIF_LOG_LINE_SIZE, so the lines are made here and given to pifLog_Print().
 	char line[96];
 	char period[12];
 	char mode;
-	int n;
+	int i, n;
 #ifdef PIF_USE_BLOCK_TIME
 	uint32_t block_time;
 #endif
@@ -1834,144 +1864,230 @@ void pifTaskManager_Print()
 	PifTaskIdleStatistics stat = { 0 };
 #endif
 
-	// The load comes first, so that it is not the line lost when the log buffer runs out.
-#ifdef PIF_USE_ISR_STATISTICS
-	// The interrupts taken during the tasks are in both values. With the share of all the interrupts go
-	// how many there are a second and the longest one, the longest any of them holds everything else up.
-	{
-		PifTaskIsr *p_isr;
-		uint32_t isr_rate = 0UL, isr_max = 0UL;
+	(void)p_context;
+	// One line a call. A task line is made whole above and may run past the room that was promised, which
+	// only means that it waits in the log buffer and the next line is asked for after it.
+	(void)room;
 
-		for (p_isr = s_p_isr_first; p_isr; p_isr = p_isr->__p_next) {
-			isr_rate += p_isr->_rate;
-			if (p_isr->_max > isr_max) isr_max = p_isr->_max;
-		}
-		pifLog_Printf(LT_NONE, "Task count: %d, Load: %u%%, ISR: %u.%u%% %lu/s M=%luus (us)\n",
-				pifObjArray_Count(&s_tasks), pif_performance._task_load, s_isr_load10 / 10, s_isr_load10 % 10,
-				(unsigned long)isr_rate, (unsigned long)isr_max);
-	}
+	while (1) {
+		switch (s_print.stage) {
+		// The load comes first, so that it is not the line lost when the log buffer runs out.
+		case PRINT_LOAD:
+			s_print.stage = PRINT_HEADING;
+#ifdef PIF_USE_ISR_STATISTICS
+			// The interrupts taken during the tasks are in both values. With the share of all the
+			// interrupts go how many there are a second and the longest one, the longest any of them
+			// holds everything else up.
+			{
+				PifTaskIsr *p_isr;
+				uint32_t isr_rate = 0UL, isr_max = 0UL;
+
+				for (p_isr = s_p_isr_first; p_isr; p_isr = p_isr->__p_next) {
+					isr_rate += p_isr->_rate;
+					if (p_isr->_max > isr_max) isr_max = p_isr->_max;
+				}
+				pifLog_Printf(LT_NONE, "Task count: %d, Load: %u%%, ISR: %u.%u%% %lu/s M=%luus (us)\n",
+						pifObjArray_Count(&s_tasks), pif_performance._task_load, s_isr_load10 / 10,
+						s_isr_load10 % 10, (unsigned long)isr_rate, (unsigned long)isr_max);
+			}
 #else
-	pifLog_Printf(LT_NONE, "Task count: %d, Load: %u%% (us)\n", pifObjArray_Count(&s_tasks), pif_performance._task_load);
+			pifLog_Printf(LT_NONE, "Task count: %d, Load: %u%% (us)\n", pifObjArray_Count(&s_tasks),
+					pif_performance._task_load);
 #endif
-	// The headings are laid out to the widths of the columns below.
-	pifLog_Print(LT_NONE, "  ID Name       M Pa     Period"
+			return TRUE;
+
+		// The headings are laid out to the widths of the columns below.
+		case PRINT_HEADING:
+			s_print.stage = PRINT_TASK;
+			pifLog_Print(LT_NONE, "  ID Name       M Pa     Period"
 #ifdef PIF_USE_BLOCK_TIME
-			"    Blk"
+					"    Blk"
 #endif
 #ifdef PIF_USE_TASK_STATISTICS
-			"   PrcM  PrcA   Delta   TrgM     Dly   Rate"
+					"   PrcM  PrcA   Delta   TrgM     Dly   Rate"
 #endif
-			"\n");
+					"\n");
+			return TRUE;
 
-	it = pifObjArray_Begin(&s_tasks);
-	while (it) {
-		PifTask *p_owner = (PifTask *)it->data;
+		case PRINT_TASK: {
+			PifTask *p_owner;
 
-		switch (p_owner->_mode) {
+			it = pifObjArray_Begin(&s_tasks);
+			for (i = 0; it && i < s_print.index; i++) it = pifObjArray_Next(it);
+			if (!it) {
+				s_print.stage = PRINT_REALTIME;
+				break;
+			}
+			s_print.index++;
+			p_owner = (PifTask *)it->data;
+
+			switch (p_owner->_mode) {
 #ifdef PIF_USE_TASK_REALTIME
-			case TM_REALTIME: mode = 'R'; break;
+				case TM_REALTIME: mode = 'R'; break;
 #endif
-			case TM_PERIOD: mode = 'P'; break;
-			case TM_EXTERNAL: mode = 'E'; break;
-	        default: mode = '-'; break;
-		}
-		// A value wider than its column takes the room it needs, which only shifts the rest of the line. Period
-		// has the 10 digits of any uint32_t, as a task of a minute or more is common.
-		pif_Printf(line, sizeof(line), " %3u %10.10s %c %2u %s", (unsigned int)p_owner->_id,
-				p_owner->name ? p_owner->name : "---", mode, (unsigned int)p_owner->_pause,
-				_dashText(period, p_owner->_default_period, 10));
-		n = strlen(line);
+				case TM_PERIOD: mode = 'P'; break;
+				case TM_EXTERNAL: mode = 'E'; break;
+		        default: mode = '-'; break;
+			}
+			// A value wider than its column takes the room it needs, which only shifts the rest of the
+			// line. Period has the 10 digits of any uint32_t, as a task of a minute or more is common.
+			pif_Printf(line, sizeof(line), " %3u %10.10s %c %2u %s", (unsigned int)p_owner->_id,
+					p_owner->name ? p_owner->name : "---", mode, (unsigned int)p_owner->_pause,
+					_dashText(period, p_owner->_default_period, 10));
+			n = strlen(line);
 #ifdef PIF_USE_BLOCK_TIME
-		pif_Printf(line + n, sizeof(line) - n, " %6lu", (unsigned long)p_owner->_block_time._max);
-		n += strlen(line + n);
+			pif_Printf(line + n, sizeof(line) - n, " %6lu", (unsigned long)p_owner->_block_time._max);
+			n += strlen(line + n);
 #endif
 #ifdef PIF_USE_TASK_STATISTICS
-		// PrcA is the moving average over the last 100 to 200 runs, not an average since boot.
-		value = p_owner->__sum_execution_time[0] + p_owner->__sum_execution_time[1];
-		average = p_owner->__execution_count ? value / p_owner->__execution_count : 0;
-		pif_Printf(line + n, sizeof(line) - n, " %6lu %5lu", (unsigned long)p_owner->_max_execution_time,
-				(unsigned long)average);
-		n += strlen(line + n);
-		value = p_owner->__total_delta_time[0] + p_owner->__total_delta_time[1];
-		// A release by trigger is not measured against the period, so it has a column of its own.
-		pif_Printf(line + n, sizeof(line) - n, " %s %s %s %s",
-				_dashText(delta, p_owner->__delta_count ? value / p_owner->__delta_count : 0, 7),
-				_dashText(trigger, p_owner->_max_trigger_delay, 6), _dashText(delay, p_owner->_max_delay, 7),
-				_dashText(rate, p_owner->_execution_rate, 6));
-		n += strlen(line + n);
+			// PrcA is the moving average over the last 100 to 200 runs, not an average since boot.
+			value = p_owner->__sum_execution_time[0] + p_owner->__sum_execution_time[1];
+			average = p_owner->__execution_count ? value / p_owner->__execution_count : 0;
+			pif_Printf(line + n, sizeof(line) - n, " %6lu %5lu", (unsigned long)p_owner->_max_execution_time,
+					(unsigned long)average);
+			n += strlen(line + n);
+			value = p_owner->__total_delta_time[0] + p_owner->__total_delta_time[1];
+			// A release by trigger is not measured against the period, so it has a column of its own.
+			pif_Printf(line + n, sizeof(line) - n, " %s %s %s %s",
+					_dashText(delta, p_owner->__delta_count ? value / p_owner->__delta_count : 0, 7),
+					_dashText(trigger, p_owner->_max_trigger_delay, 6), _dashText(delay, p_owner->_max_delay, 7),
+					_dashText(rate, p_owner->_execution_rate, 6));
+			n += strlen(line + n);
 #endif
-		line[n++] = '\n';
-		line[n] = 0;
-		pifLog_Print(LT_NONE, line);
-		it = pifObjArray_Next(it);
-	}
-
-#ifdef PIF_USE_TASK_REALTIME
-	if (g_realtime_task) {
-		pifLog_Printf(LT_NONE, "RealTime: MaxDelay=%luus Miss=%lu\n", pif_performance._max_delay,
-				pif_performance._miss_count);
-#ifdef PIF_USE_BLOCK_TIME
-		// A lapse is a run that was let through although it does not fit before the release, so
-		// the guarantee did not hold for it. Either the run is longer than the whole period, in
-		// which case it is the task whose block time above exceeds the period printed for the
-		// realtime task, or a release had been held back as long as its bound allows and was let
-		// through. With the default bound of one period only a run that never fits gets there,
-		// while a count of passes in max_skip or PIF_TASK_MAX_SKIP can run out sooner on a slow
-		// CPU, and raising it trades that jitter back for a longer wait.
-		pifLog_Printf(LT_NONE, "          Guard=%luus Lapse=%lu\n", s_task_guard,
-				s_guard_lapse_count);
-#endif
-	}
-#endif
-
-#ifdef PIF_USE_ISR_STATISTICS
-	// One line an interrupt handler over the last CPU load window: calls per second, average and
-	// longest call of the sample, and share of the window.
-	if (s_p_isr_first) {
-		PifTaskIsr *p_isr;
-
-		pifLog_Print(LT_NONE, " ISR             Rate      A      M   Load\n");
-		for (p_isr = s_p_isr_first; p_isr; p_isr = p_isr->__p_next) {
-			pif_Printf(line, sizeof(line), " %10.10s %9lu %4lu.%lu %6lu %3u.%u%%\n",
-					p_isr->name ? p_isr->name : "---", (unsigned long)p_isr->_rate,
-					(unsigned long)(p_isr->_average10 / 10), (unsigned long)(p_isr->_average10 % 10),
-					(unsigned long)p_isr->_max, p_isr->_load10 / 10, p_isr->_load10 % 10);
+			line[n++] = '\n';
+			line[n] = 0;
 			pifLog_Print(LT_NONE, line);
+			return TRUE;
+		}
+
+		case PRINT_REALTIME:
+			s_print.stage = PRINT_GUARD;
+#ifdef PIF_USE_TASK_REALTIME
+			if (g_realtime_task) {
+				pifLog_Printf(LT_NONE, "RealTime: MaxDelay=%luus Miss=%lu\n", pif_performance._max_delay,
+						pif_performance._miss_count);
+				return TRUE;
+			}
+#endif
+			break;
+
+		case PRINT_GUARD:
+			s_print.stage = PRINT_ISR_HEADING;
+#if defined(PIF_USE_TASK_REALTIME) && defined(PIF_USE_BLOCK_TIME)
+			// A lapse is a run that was let through although it does not fit before the release, so
+			// the guarantee did not hold for it. Either the run is longer than the whole period, in
+			// which case it is the task whose block time above exceeds the period printed for the
+			// realtime task, or a release had been held back as long as its bound allows and was let
+			// through. With the default bound of one period only a run that never fits gets there,
+			// while a count of passes in max_skip or PIF_TASK_MAX_SKIP can run out sooner on a slow
+			// CPU, and raising it trades that jitter back for a longer wait.
+			if (g_realtime_task) {
+				pifLog_Printf(LT_NONE, "          Guard=%luus Lapse=%lu\n", s_task_guard,
+						s_guard_lapse_count);
+				return TRUE;
+			}
+#endif
+			break;
+
+		// One line an interrupt handler over the last CPU load window: calls per second, average and
+		// longest call of the sample, and share of the window.
+		case PRINT_ISR_HEADING:
+			s_print.stage = PRINT_ISR;
+#ifdef PIF_USE_ISR_STATISTICS
+			s_print.p_isr = s_p_isr_first;
+			if (s_print.p_isr) {
+				pifLog_Print(LT_NONE, " ISR             Rate      A      M   Load\n");
+				return TRUE;
+			}
+#endif
+			break;
+
+		case PRINT_ISR:
+#ifdef PIF_USE_ISR_STATISTICS
+			if (s_print.p_isr) {
+				PifTaskIsr *p_isr = s_print.p_isr;
+
+				s_print.p_isr = p_isr->__p_next;
+				pif_Printf(line, sizeof(line), " %10.10s %9lu %4lu.%lu %6lu %3u.%u%%\n",
+						p_isr->name ? p_isr->name : "---", (unsigned long)p_isr->_rate,
+						(unsigned long)(p_isr->_average10 / 10), (unsigned long)(p_isr->_average10 % 10),
+						(unsigned long)p_isr->_max, p_isr->_load10 / 10, p_isr->_load10 % 10);
+				pifLog_Print(LT_NONE, line);
+				return TRUE;
+			}
+#endif
+			s_print.stage = PRINT_CALLBACK;
+			break;
+
+		case PRINT_CALLBACK:
+			s_print.stage = PRINT_IDLE;
+#ifdef PIF_USE_BLOCK_TIME
+			// Timer and idle callbacks run outside the task ring, so their block time is not in the list
+			// above even though it delays the realtime task just as a task does.
+			block_time = 0UL;
+			it = pifObjArray_Begin(&s_timers);
+			while (it) {
+				PifTaskTimer *p_timer = (PifTaskTimer *)it->data;
+				if (p_timer->_block_time._max > block_time) block_time = p_timer->_block_time._max;
+				it = pifObjArray_Next(it);
+			}
+			if (block_time || s_idle_block_time._max) {
+#ifdef PIF_USE_TASK_STATISTICS
+				// The timer callbacks together over the last CPU load window, counting only the calls that
+				// did work: average call, calls per second and share of the load.
+				pifLog_Printf(LT_NONE, "Callback block: Timer=%luus Idle=%luus, Timer A=%lu.%luus Rate=%lu (%u%%)\n",
+						block_time, s_idle_block_time._max, s_timer_average10 / 10, s_timer_average10 % 10,
+						s_timer_rate, s_timer_load);
+#else
+				pifLog_Printf(LT_NONE, "Callback block: Timer=%luus Idle=%luus\n", block_time,
+						s_idle_block_time._max);
+#endif
+				return TRUE;
+			}
+#endif
+			break;
+
+		case PRINT_IDLE:
+			s_print.stage = PRINT_END;
+#ifdef PIF_USE_TASK_STATISTICS
+			if (s_idle_stat.count && pifTaskManager_GetIdleStatistics(&stat)) {
+				pifLog_Printf(LT_NONE, "Idle: M=%luus A=%luus Delta=%luus\n", stat.max_execution_time,
+						(stat.average_execution_time == PIF_TASK_AVERAGE_NONE) ? 0UL : stat.average_execution_time,
+						(stat.average_delta_time == PIF_TASK_AVERAGE_NONE) ? 0UL : stat.average_delta_time);
+				return TRUE;
+			}
+#endif
+			break;
+
+		default:
+			return FALSE;
 		}
 	}
-#endif
-
-#ifdef PIF_USE_BLOCK_TIME
-	// Timer and idle callbacks run outside the task ring, so their block time is not in the list
-	// above even though it delays the realtime task just as a task does.
-	block_time = 0UL;
-	it = pifObjArray_Begin(&s_timers);
-	while (it) {
-		PifTaskTimer *p_timer = (PifTaskTimer *)it->data;
-		if (p_timer->_block_time._max > block_time) block_time = p_timer->_block_time._max;
-		it = pifObjArray_Next(it);
-	}
-	if (block_time || s_idle_block_time._max) {
-#ifdef PIF_USE_TASK_STATISTICS
-		// The timer callbacks together over the last CPU load window, counting only the calls that
-		// did work: average call, calls per second and share of the load.
-		pifLog_Printf(LT_NONE, "Callback block: Timer=%luus Idle=%luus, Timer A=%lu.%luus Rate=%lu (%u%%)\n",
-				block_time, s_idle_block_time._max, s_timer_average10 / 10, s_timer_average10 % 10,
-				s_timer_rate, s_timer_load);
-#else
-		pifLog_Printf(LT_NONE, "Callback block: Timer=%luus Idle=%luus\n", block_time,
-				s_idle_block_time._max);
-#endif
-	}
-#endif
-#ifdef PIF_USE_TASK_STATISTICS
-	if (s_idle_stat.count && pifTaskManager_GetIdleStatistics(&stat)) {
-		pifLog_Printf(LT_NONE, "Idle: M=%luus A=%luus Delta=%luus\n", stat.max_execution_time,
-				(stat.average_execution_time == PIF_TASK_AVERAGE_NONE) ? 0UL : stat.average_execution_time,
-				(stat.average_delta_time == PIF_TASK_AVERAGE_NONE) ? 0UL : stat.average_delta_time);
-	}
-#endif
-
 }
+
+static void _printRestart()
+{
+	s_print.stage = PRINT_LOAD;
+	s_print.index = 0;
+#ifdef PIF_USE_ISR_STATISTICS
+	s_print.p_isr = NULL;
+#endif
+}
+
+void pifTaskManager_Print()
+{
+	_printRestart();
+	while (_printStep(NULL, PIF_LOG_LINE_SIZE));
+}
+
+#ifdef PIF_LOG_COMMAND
+
+BOOL pifTaskManager_PrintEmit()
+{
+	_printRestart();
+	return pifLog_SetEmitter(_printStep, NULL);
+}
+
+#endif
 
 #endif	// PIF_NO_LOG

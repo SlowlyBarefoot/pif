@@ -53,13 +53,17 @@ typedef struct StPifLogPiece
 
 #ifdef PIF_LOG_COMMAND
 
-// What "log show" and "log cat" still have to send
+// What "log show", "log cat" or a command that handed its output over still has to send. One of them has
+// the terminal at a time, and the prompt waits for it.
 typedef struct StPifLogDump
 {
 	BOOL active;
-	PifLogSink *p_sink;			// NULL for the log buffer
+	PifLogSink *p_sink;			// NULL for the log buffer and for an emitter
+	PifActLogEmit act_emit;		// Set instead by pifLog_SetEmitter(): the output comes from the command
+	PifContext *p_context;		// The object of the emitter
 	uint32_t pos;				// Offset in the sink, or position in the log buffer
 	uint32_t end;				// End offset in the sink, or pieces left in the log buffer
+	uint32_t lost;				// Lines pushed out of the log buffer at pos, still to be told of
 } PifLogDump;
 
 #endif
@@ -83,6 +87,7 @@ typedef struct StPifLog
 	uint32_t wrap;
 	uint32_t head;				// Where the next piece goes
 	uint32_t tail;				// Oldest piece held
+	uint16_t peak;				// The most it has held, for pifLog_BufferPeak()
 
 #ifdef PIF_LOG_COMMAND
     char last_char;
@@ -176,6 +181,12 @@ static uint16_t _pieceLength(uint32_t pos)
 	return PIECE_HEADER + _byteAt(pos, 1) + _byteAt(pos, 2);
 }
 
+static BOOL _isLineStart(uint32_t pos)
+{
+	// A line starts with its newline, in the prefix when it has one.
+	return (_byteAt(pos, 1) || _byteAt(pos, 2)) && _byteAt(pos, PIECE_HEADER) == '\n';
+}
+
 // Copies the piece at pos into s_piece. Called with interrupts off, since a print may push it out.
 static void _copyPiece(uint32_t pos, PifLogPiece *p_piece)
 {
@@ -212,20 +223,29 @@ static void _storePiece(PifLogType type, const char *p_prefix, uint8_t prefix_le
 	uint8_t header[PIECE_HEADER] = { (uint8_t)type, prefix_len, text_len };
 	uint16_t length = PIECE_HEADER + prefix_len + text_len;
 	PifLogSink *p_sink;
-	uint32_t state, pos;
+	uint32_t state, pos, used;
+	BOOL line;
 
 	state = pif_IrqDisable();
 	while (s_log.size - _dist(s_log.head, s_log.tail) < length) {
 		pos = _advance(s_log.tail, _pieceLength(s_log.tail));
+		// A piece that starts a line is a line lost. The first one lost after an output had caught up is
+		// the rest of the line it was in the middle of, and counts as one too: either way the output is
+		// told that something is missing from it, instead of only a counter going up where nobody looks.
+		line = _isLineStart(s_log.tail);
 		for (p_sink = s_log.p_sinks; p_sink; p_sink = p_sink->__p_next) {
 			if (p_sink->__read_pos != s_log.tail) continue;
 			p_sink->__read_pos = pos;
-			if (p_sink->type_mask & PIF_LOG_TYPE_MASK(_byteAt(s_log.tail, 0))) p_sink->drop_count++;
+			if (p_sink->type_mask & PIF_LOG_TYPE_MASK(_byteAt(s_log.tail, 0))) {
+				p_sink->drop_count++;
+				if (line || !p_sink->__lost) p_sink->__lost++;
+			}
 		}
 #ifdef PIF_LOG_COMMAND
-		if (s_log.dump.active && !s_log.dump.p_sink && s_log.dump.pos == s_log.tail) {
+		if (s_log.dump.active && !s_log.dump.p_sink && !s_log.dump.act_emit && s_log.dump.pos == s_log.tail) {
 			s_log.dump.pos = pos;
 			s_log.dump.end--;
+			if (line || !s_log.dump.lost) s_log.dump.lost++;
 		}
 #endif
 		s_log.tail = pos;
@@ -236,6 +256,8 @@ static void _storePiece(PifLogType type, const char *p_prefix, uint8_t prefix_le
 	_putBytes(&pos, p_prefix, prefix_len);
 	_putBytes(&pos, p_text, text_len);
 	s_log.head = pos;
+	used = _dist(s_log.head, s_log.tail);
+	if (used > s_log.peak) s_log.peak = (uint16_t)used;
 	pif_IrqRestore(state);
 }
 
@@ -257,6 +279,17 @@ static void _store(PifLogType type, const char *p_prefix, const char *p_text)
 	if (s_log.p_task) pifTask_SetTrigger(s_log.p_task, 0);
 }
 
+// "\n[... 12 lines lost]", the notice that goes where the log buffer had to give lines away before an
+// output had taken them. Printed into the stream itself, so that a table missing its head is not read as a
+// whole one: the count in "log list" is only found by someone who already suspects it.
+static const char *_lostText(uint32_t lines)
+{
+	static char s_text[32];			// "\n[... 4294967295 lines lost]" and its terminator
+
+	pif_Printf(s_text, sizeof(s_text), "\n[... %lu line%s lost]", (unsigned long)lines, lines == 1 ? "" : "s");
+	return s_text;
+}
+
 // Hands one output what it can take of the log buffer, up to budget pieces.
 static int _drainSink(PifLogSink *p_sink, int budget)
 {
@@ -273,9 +306,18 @@ static int _drainSink(PifLogSink *p_sink, int budget)
 		_copyPiece(pos, &piece);
 		pif_IrqRestore(state);
 
-		if ((p_sink->type_mask & PIF_LOG_TYPE_MASK(piece.type)) &&
-				!(*p_sink->act_write)(p_sink, piece.type, piece.p_prefix, piece.p_text)) {
-			return DRAIN_REFUSED;
+		if (p_sink->type_mask & PIF_LOG_TYPE_MASK(piece.type)) {
+			// What it lost goes before the piece it lost it in front of. s_piece holds the piece itself,
+			// which the notice is written clear of.
+			if (p_sink->__lost) {
+				if (!(*p_sink->act_write)(p_sink, LT_NONE, NULL, _lostText(p_sink->__lost))) {
+					return DRAIN_REFUSED;
+				}
+				p_sink->__lost = 0;
+			}
+			if (!(*p_sink->act_write)(p_sink, piece.type, piece.p_prefix, piece.p_text)) {
+				return DRAIN_REFUSED;
+			}
 		}
 
 		// Unless a print pushed the piece out meanwhile, which has moved the position already.
@@ -295,8 +337,11 @@ static int _drain(int budget)
 
 	for (p_sink = s_log.p_sinks; p_sink; p_sink = p_sink->__p_next) {
 #ifdef PIF_LOG_COMMAND
-		// The terminal belongs to the dump until it ends. The lines wait in the log buffer.
-		if (p_sink == &s_log.uart_sink && s_log.dump.active) continue;
+		// The terminal belongs to the dump until it ends. The lines wait in the log buffer. An emitter
+		// writes to the transmit buffer itself, so the terminal is as much its own -- until a line of it
+		// went over the room it was given and waits in the log buffer, which is drained here to get it out.
+		if (p_sink == &s_log.uart_sink && s_log.dump.active &&
+				!(s_log.dump.act_emit && s_log.console_queued)) continue;
 #endif
 		result = _drainSink(p_sink, budget);
 		if (result > status) status = result;
@@ -363,27 +408,45 @@ static int _numbers(const char *p_text, char sep, unsigned long *p_out, int most
 	return n;
 }
 
+// Where the listing of pifLog_CmdHelp() has got to. The table stays valid, so a cursor into it is all the
+// listing needs to be taken up again on the next call.
+static struct {
+	uint8_t index;
+	BOOL args;			// The arguments of that entry are the line still to come
+} s_help;
+
+static BOOL _emitHelp(PifContext *p_context, uint16_t room)
+{
+	const PifLogCmdEntry *p_item = &s_log.p_cmd_table[s_help.index];
+
+	(void)p_context;
+	(void)room;			// One line a call, and pifLog_Printf() cuts a line at PIF_LOG_LINE_SIZE
+
+	if (s_help.args) {
+		s_help.args = FALSE;
+		s_help.index++;
+		pifLog_Printf(LT_NONE, "\t%s\n", p_item->p_args);
+		return TRUE;
+	}
+	if (!p_item->p_name) return FALSE;
+	pifLog_Printf(LT_NONE, "  %s - %s\n", p_item->p_name, p_item->p_help);
+	if (p_item->p_args) s_help.args = TRUE;
+	else s_help.index++;
+	return TRUE;
+}
+
 int pifLog_CmdHelp(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry)
 {
-    int i;
-    const PifLogCmdEntry *p_entry_item;
-
     (void)argc;
     (void)argv;
 	(void)p_entry;
 
     pifLog_Print(LT_NONE, "Available commands:\n");
-    i = 0;
-    while (1) {
-    	p_entry_item = &s_log.p_cmd_table[i];
-        if (!p_entry_item->p_name) break;
-
-        pifLog_Printf(LT_NONE, "  %s - %s\n", p_entry_item->p_name, p_entry_item->p_help);
-    	if (p_entry_item->p_args) {
-            pifLog_Printf(LT_NONE, "\t%s\n", p_entry_item->p_args);
-    	}
-        i++;
-    }
+	s_help.index = 0;
+	s_help.args = FALSE;
+	// A line at a time from the task of the log: a table of thirty commands is more than the transmit
+	// buffer, and this way it is not the log buffer that has to make up the difference.
+	if (!pifLog_SetEmitter(_emitHelp, NULL)) pifLog_Print(LT_NONE, "  Busy\n");
 	return PIF_LOG_CMD_NO_ERROR;
 }
 
@@ -450,7 +513,9 @@ int pifLog_CmdPrintTask(int argc, char *argv[], const struct StPifLogCmdEntry *p
 	(void)argv;
 	(void)p_entry;
 
-	pifTaskManager_Print();
+	// A line at a time from the task of the log: the list of a board with tens of tasks is several times
+	// the transmit buffer, and this way none of it waits in the log buffer.
+	if (!pifTaskManager_PrintEmit()) pifLog_Print(LT_NONE, "Busy\n");
 	return PIF_LOG_CMD_NO_ERROR;
 }
 
@@ -762,6 +827,8 @@ static int _dumpStep()
 	PifLogDump *p_dump = &s_log.dump;
 	PifLogPiece piece;
 	uint8_t buffer[DUMP_CHUNK];
+	const char *p_lost;
+	BOOL more;
 	uint16_t room, length;
 	size_t prefix_len;
 	uint32_t state, pos;
@@ -775,6 +842,33 @@ static int _dumpStep()
 
 	while (budget--) {
 		room = pifRingBuffer_GetRemainSize(s_log.p_tx_buffer);
+		if (p_dump->act_emit) {
+			// A line that went over the room it was given waits in the log buffer: let the UART catch up
+			// with it before asking for the next one, so that the output stays in order.
+			if (s_log.console_queued) {
+				if (s_log.uart_sink.__read_pos != s_log.head) return DRAIN_REFUSED;
+				s_log.console_queued = FALSE;
+				continue;
+			}
+			// A line fits in what it is given. A transmit buffer smaller than a line gets all of it
+			// instead, or the output would wait for room it is never going to have.
+			length = pifRingBuffer_GetFillSize(s_log.p_tx_buffer) + room;
+			if (length > PIF_LOG_LINE_SIZE) length = PIF_LOG_LINE_SIZE;
+			if (room < length) return DRAIN_REFUSED;
+			// What it prints with LT_NONE goes to the terminal at once, as the output of the command it
+			// belongs to did.
+			s_log.console_direct = TRUE;
+			more = (*p_dump->act_emit)(p_dump->p_context, room);
+			s_log.console_direct = FALSE;
+			if (!more) {
+				_endDump(NULL);
+				return DRAIN_DONE;
+			}
+			// It wrote nothing: it wants more room than it was given. Wait for the UART rather than spin.
+			if (pifRingBuffer_GetRemainSize(s_log.p_tx_buffer) == room) return DRAIN_REFUSED;
+			pifTask_SetTrigger(s_log.p_uart->_p_tx_task, 0);
+			continue;
+		}
 		if (p_dump->p_sink) {
 			length = p_dump->end - p_dump->pos > DUMP_CHUNK ? DUMP_CHUNK : p_dump->end - p_dump->pos;
 			if (length > room) length = room;
@@ -792,6 +886,15 @@ static int _dumpStep()
 			p_dump->pos += length;
 		}
 		else {
+			// The lines the log buffer gave away under the dump, where they went.
+			if (p_dump->lost) {
+				p_lost = _lostText(p_dump->lost);
+				if (room < strlen(p_lost)) return DRAIN_REFUSED;
+				pifRingBuffer_PutString(s_log.p_tx_buffer, (char *)p_lost);
+				p_dump->lost = 0;
+				pifTask_SetTrigger(s_log.p_uart->_p_tx_task, 0);
+				continue;
+			}
 			state = pif_IrqDisable();
 			pos = p_dump->pos;
 			if (!p_dump->end) {
@@ -840,12 +943,6 @@ static uint32_t _findLastLines(PifLogSink *p_sink, uint32_t size, uint32_t lines
 	return 0;
 }
 
-static BOOL _isLineStart(uint32_t pos)
-{
-	// A line starts with its newline, in the prefix when it has one.
-	return (_byteAt(pos, 1) || _byteAt(pos, 2)) && _byteAt(pos, PIECE_HEADER) == '\n';
-}
-
 // Sets the dump of the log buffer to its last lines, or to all of it with lines 0.
 static void _startBufferDump(uint32_t lines)
 {
@@ -869,6 +966,8 @@ static void _startBufferDump(uint32_t lines)
 	s_log.dump.end = 0;
 	for (; pos != s_log.head; pos = _advance(pos, _pieceLength(pos))) s_log.dump.end++;
 	s_log.dump.p_sink = NULL;
+	s_log.dump.act_emit = NULL;
+	s_log.dump.lost = 0;
 	s_log.dump.active = TRUE;
 	pif_IrqRestore(state);
 }
@@ -884,7 +983,8 @@ int pifLog_CmdLog(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry
 
 	if (argc == 0 || !pif_StrCaseCmp(argv[0], "list")) {
 		if (s_log.p_buffer) {
-			pifLog_Printf(LT_NONE, "  ram: %lu/%u bytes\n", (unsigned long)_dist(s_log.head, s_log.tail), s_log.size);
+			pifLog_Printf(LT_NONE, "  ram: %lu/%u bytes, peak %u\n", (unsigned long)_dist(s_log.head, s_log.tail),
+					s_log.size, s_log.peak);
 		}
 		for (p_sink = s_log.p_sinks; p_sink; p_sink = p_sink->__p_next) {
 			if (p_sink->act_size && p_sink->act_read) {
@@ -920,6 +1020,8 @@ int pifLog_CmdLog(int argc, char *argv[], const struct StPifLogCmdEntry *p_entry
 		if (!p_sink || !p_sink->act_size || !p_sink->act_read) return PIF_LOG_CMD_INVALID_ARG;
 
 		s_log.dump.p_sink = p_sink;
+		s_log.dump.act_emit = NULL;
+		s_log.dump.lost = 0;
 		s_log.dump.end = (*p_sink->act_size)(p_sink);
 		s_log.dump.pos = lines ? _findLastLines(p_sink, s_log.dump.end, lines) : 0;
 		s_log.dump.active = TRUE;
@@ -1040,6 +1142,10 @@ static uint32_t _doTask(PifTask *p_task)
 
 #ifdef PIF_LOG_COMMAND
 	if (s_log.cmd_done) _runCommand(p_task);
+	// Sending an answer to the terminal is not part of the load being measured either, whether the command
+	// printed it in one go or hands it over a line at a time: "task" would otherwise report the run times
+	// that printing the list of tasks costs this task.
+	if (s_log.dump.active) pifTask_IgnoreStatistics(p_task);
 	status = _dumpStep();
 #endif
 	result = _drain(DRAIN_BUDGET);
@@ -1349,6 +1455,7 @@ void pifLog_Clear()
 	}
 	if (s_log.p_buffer && s_log.heap) free(s_log.p_buffer);
 	s_log.p_buffer = NULL;
+	s_log.peak = 0;
 #ifdef PIF_LOG_COMMAND
 	s_log.dump.active = FALSE;
 	if (s_log.p_rx_buffer) {
@@ -1393,6 +1500,29 @@ void pifLog_SetEcho(BOOL echo)
 	s_log.no_echo = !echo;
 }
 
+BOOL pifLog_SetEmitter(PifActLogEmit act_emit, PifContext *p_context)
+{
+	if (!act_emit) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	// The terminal takes one output at a time: a dump and an emitter cannot share it.
+	if (s_log.dump.active) {
+		pif_error = E_INVALID_STATE;
+		return FALSE;
+	}
+
+	s_log.dump.p_sink = NULL;
+	s_log.dump.act_emit = act_emit;
+	s_log.dump.p_context = p_context;
+	s_log.dump.pos = 0;
+	s_log.dump.end = 0;
+	s_log.dump.lost = 0;
+	s_log.dump.active = TRUE;
+	if (s_log.p_task) pifTask_SetTrigger(s_log.p_task, 0);
+	return TRUE;
+}
+
 #endif
 
 void pifLog_Enable()
@@ -1431,6 +1561,11 @@ uint32_t pifLog_DropCount()
 void pifLog_ResetDropCount()
 {
 	s_log.uart_sink.drop_count = 0UL;
+}
+
+uint16_t pifLog_BufferPeak()
+{
+	return s_log.peak;
 }
 
 void pifLog_Print(PifLogType type, const char* p_string)
@@ -1502,6 +1637,7 @@ BOOL pifLog_AttachUart(PifUart* p_uart, uint16_t size)
 	s_log.uart_sink.act_write = _uartWrite;
 	s_log.uart_sink.type_mask = PIF_LOG_TYPE_ALL | PIF_LOG_TYPE_MASK(LT_CONSOLE);
 	s_log.uart_sink.p_name = "uart";
+	s_log.uart_sink.__lost = 0UL;
 	state = pif_IrqDisable();
 	s_log.uart_sink.__read_pos = s_log.tail;
 	s_log.uart_sink.__p_next = s_log.p_sinks;
@@ -1546,6 +1682,7 @@ BOOL pifLog_AddSink(PifLogSink *p_sink)
 	}
 	p_sink->__p_next = NULL;
 	p_sink->drop_count = 0UL;
+	p_sink->__lost = 0UL;
 	state = pif_IrqDisable();
 	p_sink->__read_pos = s_log.tail;
 	*pp = p_sink;
