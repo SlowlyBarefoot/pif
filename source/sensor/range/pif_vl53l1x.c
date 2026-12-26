@@ -636,10 +636,15 @@ BOOL pifVl53l1x_SetInterMeasurementPeriod(PifVl53l1x *p_owner, uint32_t period1m
 		return FALSE;
 	}
 
+	// 0 used to be taken as "let the device pace itself", and it is not: pifVl53l1x_StartRanging() puts the
+	// device in its timed mode, where this register alone is what schedules the measurement after the one the
+	// start asks for. Written 0, the device takes that one measurement and stops -- while still answering its
+	// address and still reading back a data-ready bit that never comes true. Nothing fails, nothing is
+	// logged, and the sensor is simply dead in a way that reads exactly like one that was never wired.
+	// Refused here instead, so that it fails at the line that asked for it.
 	if (!period1ms) {
-		if (!_writeDWord(p_owner, VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD, 0)) return FALSE;
-		p_owner->_inter_measurement = 0;
-		return TRUE;
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
 	}
 
 	// The period is counted in clocks of the PLL, and how many of those go into a millisecond is

@@ -385,11 +385,23 @@ static void _testInterMeasurement(void)
             _word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD + 2);
     CHECK_EQ(period, 0UL);
 
-    // 0 hands the pacing back to the device.
-    CHECK(pifVl53l1x_SetInterMeasurementPeriod(&s_tof, 0));
-    CHECK_EQ(s_tof._inter_measurement, 0);
-    CHECK_EQ(_word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD), 0);
-    CHECK_EQ(_word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD + 2), 0);
+    // 0 is refused, and leaves the device as it was. In the timed mode pifVl53l1x_StartRanging() uses, a
+    // period of 0 schedules no measurement after the first: the device then measures once and goes quiet
+    // while still answering its address and still reading back a data-ready bit that never comes true,
+    // which is the one failure here that nothing downstream can see. A real period first, so that the
+    // register holds something a call that went through anyway would be seen to have overwritten.
+    s_emu.reg[VL53L1X_REG_RESULT_OSC_CALIBRATE_VAL] = (uint8_t)(VL53L1X_EMU_CLOCK_PLL >> 8);
+    s_emu.reg[VL53L1X_REG_RESULT_OSC_CALIBRATE_VAL + 1] = (uint8_t)VL53L1X_EMU_CLOCK_PLL;
+    CHECK(pifVl53l1x_SetInterMeasurementPeriod(&s_tof, 100));
+    period = ((uint32_t)_word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD) << 16) |
+            _word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD + 2);
+    CHECK_EQ(period, VL53L1X_EMU_CLOCK_PLL * 100UL * 43 / 40);
+
+    CHECK(!pifVl53l1x_SetInterMeasurementPeriod(&s_tof, 0));
+    CHECK_EQ(pif_error, E_INVALID_PARAM);
+    CHECK_EQ(s_tof._inter_measurement, 100);        // untouched, as is the device
+    CHECK_EQ(((uint32_t)_word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD) << 16) |
+            _word(VL53L1X_REG_SYSTEM_INTERMEASUREMENT_PERIOD + 2), period);
     _end();
 }
 

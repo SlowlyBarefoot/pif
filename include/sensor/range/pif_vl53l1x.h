@@ -335,11 +335,15 @@ BOOL pifVl53l1x_SetDistanceMode(PifVl53l1x *p_owner, PifVl53l1xDistanceMode mode
 BOOL pifVl53l1x_SetTimingBudget(PifVl53l1x *p_owner, uint16_t budget1ms);
 
 /**
- * @brief Sets how far apart the starts of the measurements are. It has to be the timing budget or more, and
- *        the datasheet asks for the budget plus a few ms. 0 leaves it to the device, which then starts each
- *        measurement as soon as the one before it is over.
+ * @brief Sets how far apart the starts of the measurements are. It has to be the timing budget or more; the
+ *        datasheet asks for the budget plus a few ms, and this call adds that margin itself.
+ *
+ *        Calling it is not optional for a device that is to go on measuring. pifVl53l1x_StartRanging() uses
+ *        the timed mode, in which this period is what starts every measurement after the first: left at 0,
+ *        the device measures once and then never raises its data-ready bit again, while answering its
+ *        address and reading back perfectly well the whole time.
  * @param p_owner Pointer to the owner instance.
- * @param period1ms Period in ms, or 0.
+ * @param period1ms Period in ms. 0 fails with E_INVALID_PARAM: see above, it is not "let the device decide".
  * @return TRUE on success, FALSE on failure.
  */
 BOOL pifVl53l1x_SetInterMeasurementPeriod(PifVl53l1x *p_owner, uint32_t period1ms);
