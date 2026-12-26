@@ -267,7 +267,7 @@ typedef struct StPifCoreHandshake
     volatile PifState state;      /* whether this core's scheduler is ready */
     uint8_t           core;       /* its own number (5.2) */
     uint32_t          signature;  /* the shared contract signature (5.2) */
-    uint32_t          timer1us;   /* when it raised READY (5.2) */
+    uint32_t          timer1us;   /* when it last raised READY (5.2), refreshed by the loop */
 } PifCoreHandshake;
 
 PIF_SHARED PifCoreHandshake pif_core_hs[PIF_CORE_COUNT];   /* each element on a PIF_CACHE_LINE */
@@ -762,6 +762,8 @@ telemetry     1->0    --    --     0   -- (slot)
 ```
 
 `Age` is the time since `window_end_us`. Where the other core has stopped, its Age keeps growing, so **that its numbers are not to be believed shows at once.**
+
+**Take that subtraction as signed, and refuse a slot nothing has written.** The reader takes its own reading before it reads the slots, so a window the owner closes in between lands *ahead* of it and an unsigned subtraction reports an age of over 4000 seconds instead of zero. The windows of two cores sit a fixed distance apart -- they start from each core's own `pifTaskManager_Init()` and run on the one shared source -- so a reader whose period is a multiple of the window sits on that boundary every single time, and a difference of a few hundred microseconds in how the cores came up decides whether it reads a sane age or a wrapped one. For the same reason `pif_CoreBegin()` clears the load slots, shared memory outliving a warm reset otherwise, and `version == 0` marks a core that has not closed its first window: that is refused rather than answered, since an age taken from a window that was never measured is not a smaller error than a wrapped one.
 
 It costs little. Collecting is core-local and adds nothing; sharing is one slot per core, written once a second. Reading is a retry loop, but with a write a second the retry effectively never happens. With `PIF_CORE_COUNT` at 1 the slots and the loop over cores disappear and the output is what it was, and in a build without `PIF_USE_TASK_STATISTICS` all of it goes.
 

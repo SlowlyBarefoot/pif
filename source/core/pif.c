@@ -208,6 +208,22 @@ void pif_CoreBegin()
 		pif_core_hs[core].v.core = 0;
 		pif_core_hs[core].v.signature = 0UL;
 		pif_core_hs[core].v.timer1us = 0UL;
+
+		// 부하 슬롯도 함께 내린다. SRAM은 따뜻한 리셋을 넘어 살아남으므로, 지우지 않으면 아직 창을 한 번도
+		// 닫지 않은 코어의 자리에 지난 실행의 숫자가 멀쩡한 모습으로 앉아 있고, 읽는 쪽은 그것을 이번 실행의
+		// 것으로 읽는다. version 0이 "아직 아무것도 올리지 않았다"는 표식이 되고(주인의 첫 쓰기가 2로
+		// 올린다), pifTaskManager_GetCoreStat()이 그것을 거절한다(6.2).
+		//
+		// The load slot comes down with it. SRAM survives a warm reset, so left alone the slot of a core that
+		// has yet to close a window holds the numbers of the run before, looking every bit as good, and a
+		// reader takes them for this run's. A version of 0 is what says "nothing published yet" -- the
+		// owner's first write raises it to 2 -- and pifTaskManager_GetCoreStat() refuses it (6.2).
+		pif_core_stat[core].v.version = 0UL;
+		pif_core_stat[core].v.window_end_us = 0UL;
+		pif_core_stat[core].v.guard_lapse = 0UL;
+		pif_core_stat[core].v.isr_load10 = 0;
+		pif_core_stat[core].v.task_load = 0;
+		pif_core_stat[core].v.timer_load = 0;
 	}
 	s_core_begin_time = (*pif_act_timer1us)();
 	// Every slot is clear before the first core is launched, so a READY cannot be read as left over.

@@ -358,7 +358,12 @@ uint8_t pifTaskManager_GetTarget();
  * refreshes its slot as its one second window closes; this takes a consistent copy of one.
  *
  * Compare window_end_us with the reader's own time before trusting the rest: a core that has stopped
- * leaves its last numbers in place, and only the age of the window says so.
+ * leaves its last numbers in place, and only the age of the window says so. Take that difference as
+ * signed: the reader's own reading is taken before this call, and a window the owner closes in between
+ * lands ahead of it, which an unsigned subtraction turns into an age of over 4000 seconds.
+ *
+ * A core that has not closed its first window yet is refused with E_INVALID_STATE rather than answered
+ * with the cleared slot, so an age is never computed from a window that was never measured.
  *
  * @param core Core to read, 0 to PIF_CORE_COUNT - 1.
  * @param p_stat Where the copy goes.

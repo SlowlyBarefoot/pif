@@ -1123,6 +1123,16 @@ BOOL pifTaskManager_GetCoreStat(uint8_t core, PifCoreStat *p_stat)
 	for (tries = 0; tries < 4; tries++) {
 		version = pif_core_stat[core].v.version;
 		if (version & 1) continue;
+		// pif_CoreBegin()이 모든 슬롯을 내렸고 주인의 첫 쓰기가 version을 2로 올리므로, 0은 시각 0에 잰
+		// 값이 아니라 아직 창을 닫지 않은 코어다. 그 자리를 읽어 내보내면 읽는 쪽에 그 구분이 남지 않는다.
+		//
+		// pif_CoreBegin() lowered every slot and the owner's first write raises the version to 2, so a zero
+		// is a core that has not closed a window yet, not a reading taken at time zero. Handing that slot
+		// back would leave the reader no way to tell the two apart.
+		if (!version) {
+			pif_error = E_INVALID_STATE;
+			return FALSE;
+		}
 		PIF_MEM_BARRIER();
 		*p_stat = pif_core_stat[core];
 		PIF_MEM_BARRIER();

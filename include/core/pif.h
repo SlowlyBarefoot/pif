@@ -352,7 +352,9 @@ typedef union UnPifCoreHandshake
 		uint8_t core;				///< The number this core believes it has
 		uint32_t signature;			///< Signature of the shared contract: pif version and the macros that
 									///< change a layout crossing the boundary (2.2)
-		uint32_t timer1us;			///< pif_act_timer1us when it raised READY, to check the time source (5.2)
+		uint32_t timer1us;			///< pif_act_timer1us when it last raised READY, to check the time source
+									///< (5.2). pifTaskManager_Loop() refreshes it every
+									///< PIF_CORE_HEARTBEAT_US, which is what makes the slot a sign of life
 	} v;
 #if PIF_CACHE_LINE > 0
 	uint8_t __line[PIF_CACHE_LINE];
@@ -370,7 +372,8 @@ extern PifCoreHandshake pif_core_hs[PIF_CORE_COUNT];	///< Startup handshake of e
  *
  * A slot, not a ring: what is wanted is the latest value, not every value, so one of these serves
  * any number of readers and the core it belongs to stays its only writer. An odd version means a
- * write is in progress; pifTaskManager_GetCoreStat() does the retry.
+ * write is in progress; pifTaskManager_GetCoreStat() does the retry. A version of 0 is a slot
+ * pif_CoreBegin() cleared and nothing has published into since, which that same call refuses.
  *
  * window_end_us is there because the one second windows of the cores do not line up. Without it,
  * putting the numbers of two cores side by side would compare the load of different moments. The
@@ -380,7 +383,7 @@ typedef union UnPifCoreStat
 {
 	struct
 	{
-		volatile uint32_t version;	///< Odd while this core is writing
+		volatile uint32_t version;	///< Odd while this core is writing, 0 before its first window closed
 		uint32_t window_end_us;		///< When these numbers were taken, on the shared 1 us source
 		uint32_t guard_lapse;		///< Realtime releases let through without the margin
 		uint16_t isr_load10;		///< Interrupt share of the last window, in tenths of a percent
@@ -460,12 +463,15 @@ void pif_Exit();
 #if PIF_CORE_COUNT > 1
 
 /**
- * @brief Clears the handshake slots and takes the reading the other cores are judged against
+ * @brief Clears the handshake and load slots and takes the reading the other cores are judged against
  *        (docs/specs/pif-multicore.md 5.2).
  *
  * pif_Init() calls it, before it raises pif_state and so before any other core can answer. A port does not
  * call it: doing so after a core has already written its slot would wipe that answer, and the startup would
  * then wait for a core that has in fact arrived.
+ *
+ * The load slots of 6.2 go down here for the same reason: shared memory survives a warm reset, and a slot
+ * left standing would hand the previous run's figures to the first reader of this one.
  */
 void pif_CoreBegin();
 

@@ -314,6 +314,12 @@ static void _testCoreStat(void)
 {
     PifCoreStat stat;
 
+    // pif_Init() cleared the slots, so nothing has been published yet: the age of a window that was never
+    // measured is no better than a wrapped one, and the slot is refused rather than handed back.
+    CHECK(pif_core_stat[1].v.version == 0);
+    CHECK(!pifTaskManager_GetCoreStat(1, &stat));
+    CHECK(pif_error == E_INVALID_STATE);
+
     pif_core_stat[1].v.version = 2;
     pif_core_stat[1].v.window_end_us = 12345;
     pif_core_stat[1].v.task_load = 37;
