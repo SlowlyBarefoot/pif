@@ -3,8 +3,13 @@
  * @file pif_xmodem.h
  * @brief XMODEM file transfer over a PifTransport, as the sender or the receiver.
  *
- * Supports the original XMODEM with a checksum and XMODEM-CRC, with 128 byte packets. The application gives the
- * data packet by packet and gets it back the same way through the events.
+ * Supports the original XMODEM with a checksum, XMODEM-CRC and XMODEM-1K, so a packet carries 128 or 1024 bytes.
+ * The application gives the data packet by packet and gets it back the same way through the events.
+ *
+ * A packet is answered before the next one goes out, so on a line where the wait costs more than the bytes the
+ * 1024 byte packet is eight times fewer waits for the same file. A sender of them uses the small packet where it
+ * has not the data for a big one: padding a few bytes out to a kilobyte would cost back more than it saves.
+ * Either header is read on the way in, whatever the sender chose for that packet.
  */
 #ifndef PIF_XMODEM_H
 #define PIF_XMODEM_H
@@ -22,7 +27,10 @@
 typedef enum EnPifXmodemType
 {
 	XT_ORIGINAL			= 1,	///< 8 bit checksum, started with NAK
-	XT_CRC				= 2	///< CRC-16, started with 'C'
+	XT_CRC				= 2,	///< CRC-16, 128 byte packets, started with 'C'
+	/// CRC-16, packets of 128 or 1024 bytes (XMODEM-1K), started with 'C'. The buffer is as large as the big
+	/// packet, so an instance of this variant costs a kilobyte of heap whether or not it ever sends one.
+	XT_CRC_1K			= 3
 } PifXmodemType;
 
 /**
@@ -65,7 +73,8 @@ typedef enum EnPifXmodemTxState
 typedef struct StPifXmodemPacket
 {
 	uint8_t packet_no[2];	///< Packet number and its complement
-	uint8_t* p_data;	///< 128 bytes of data
+	uint8_t* p_data;		///< Data of the packet, data_size bytes of it
+	uint16_t data_size;		///< Bytes of data: 128 after SOH, 1024 after STX
 } PifXmodemPacket;
 
 
@@ -84,8 +93,10 @@ typedef void (*PifEvtXmodemTxReceive)(uint8_t code, uint8_t packet_no);
 /**
  * @brief Receiver event.
  * @details code is one of:
- *          ASCII_SOH A new packet is in p_packet. Its data is overwritten by the next packet.
- *                    A packet sent again because the ACK was lost is acknowledged but not passed on.
+ *          ASCII_SOH A new packet is in p_packet, p_packet->data_size bytes of it. Its data is overwritten by
+ *                    the next packet. A packet sent again because the ACK was lost is acknowledged but not
+ *                    passed on. A 1024 byte packet, which came in after STX rather than SOH, is reported with
+ *                    this code too: data_size is what tells the two apart.
  *          ASCII_EOT The sender finished. p_packet is NULL.
  *          ASCII_CAN The sender cancelled, or a packet came out of sequence and the transfer was
  *                    cancelled. p_packet is NULL.
@@ -106,6 +117,7 @@ typedef void (*PifEvtXmodemFinish)(uint16_t delay);
 typedef struct StPifXmodemTx
 {
 	PifXmodemTxState state;			///< Transmit state
+	uint16_t packet_size;			///< Bytes of the packet being sent, header and checksum or CRC included
 	uint16_t data_pos;				///< Bytes of the packet sent so far
 	uint16_t timeout_ms;			///< Time in ms to wait for an answer
 	uint8_t ctrl;					///< Control byte being sent, kept here as the transport may send from the pointer later
@@ -147,7 +159,8 @@ typedef struct StPifXmodem
 	// Private Member Variable
 	PifTransport *__p_transport;
 	PifXmodemType __type;
-	uint16_t __packet_size;
+	uint16_t __data_size;			///< Most data one packet of this variant carries: 128, or 1024 in XT_CRC_1K
+	uint16_t __packet_size;			///< Bytes of the buffer: the largest packet, header and CRC included
 	PifXmodemTx __tx;
 	PifXmodemRx __rx;
     uint8_t* __p_data;
@@ -164,10 +177,13 @@ extern "C" {
  *        a transport and the events of the side it plays next.
  * @param p_owner Pointer to the protocol instance.
  * @param id Instance identifier. Use PIF_ID_AUTO for automatic assignment.
- * @param type XT_ORIGINAL or XT_CRC.
+ * @param type XT_ORIGINAL, XT_CRC or XT_CRC_1K. The buffer is as large as the variant's largest packet.
+ * @param name Name of the timeout task. If NULL, "Xmodem" is used. Two instances of one board -- the sending
+ *        side and the receiving one -- are told apart by this and by nothing else, since the task listing has
+ *        only the name to show.
  * @return TRUE on success, FALSE with pif_error set otherwise.
  */
-BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type);
+BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type, const char *name);
 
 /**
  * @brief Detaches the transport if attached, removes the task and frees the packet buffer.
@@ -222,12 +238,14 @@ void pifXmodem_AttachEvtTx(PifXmodem* p_owner, PifEvtXmodemTxReceive evt_tx_rece
 void pifXmodem_AttachEvtRx(PifXmodem* p_owner, PifEvtXmodemRxReceive evt_rx_receive, PifEvtXmodemFinish evt_finish);
 
 /**
- * @brief Sends one packet of up to 128 bytes, padded with SUB (0x1A), and waits for its answer, which goes to
- *        evt_tx_receive.
+ * @brief Sends one packet, padded with SUB (0x1A) to 128 bytes or, where the data asks for one that large, to
+ *        1024, and waits for its answer, which goes to evt_tx_receive.
  * @param p_owner Pointer to the protocol instance.
  * @param packet_no Number of the packet, 1 for the first, wrapping at 255.
  * @param p_data Data of the packet.
- * @param data_size Bytes of data, 1 to 128.
+ * @param data_size Bytes of data: 1 to 128, or 1 to 1024 in XT_CRC_1K. Over 128 the packet goes out as the
+ *        1024 byte one (STX), at or under it as the 128 byte one (SOH), so the padding of a short last packet
+ *        is never more than the small packet's.
  * @return TRUE when the packet is on its way, FALSE with pif_error set otherwise.
  */
 BOOL pifXmodem_SendData(PifXmodem* p_owner, uint8_t packet_no, uint8_t* p_data, uint16_t data_size);

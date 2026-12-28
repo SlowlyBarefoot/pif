@@ -323,12 +323,15 @@ static void _testReadMotion(void)
     // The reading is kept on the instance as well as handed over.
     CHECK_EQ(s_flow._motion.delta_x, -250);
 
-    // Reading it emptied the device, so the next one is movement of nothing.
+    // Reading it emptied the device, so the next one is movement of nothing: no movement waiting and counts
+    // of 0. It is still a reading -- the surface standing still -- and motion is what says so. (The emulator
+    // blanks the whole burst, so the squal and the shutter come back 0 too, which the worth-having rule reads
+    // as a shutter that is not wide open.)
     CHECK(pifPmw3901_ReadMotion(&s_flow, &motion));
     CHECK_EQ(motion.delta_x, 0);
     CHECK_EQ(motion.delta_y, 0);
     CHECK(!motion.motion);
-    CHECK(!motion.valid);
+    CHECK(motion.valid);
 
     CHECK(!pifPmw3901_ReadMotion(NULL, &motion));
     CHECK_EQ(pif_error, E_INVALID_PARAM);
@@ -356,8 +359,17 @@ static void _testMotionIsWorthHaving(void)
     CHECK(pifPmw3901_ReadMotion(&s_flow, &motion));
     CHECK(motion.valid);
 
-    // No movement waiting is no reading, whatever the rest of it says.
+    // No movement waiting, over a surface the device can see: a reading of the surface standing still, which
+    // is worth as much as any other. The counts are whatever the device left there and the caller reads them
+    // as it reads any reading; motion is what says no movement was waiting.
     pmw3901Emu_SetMotion(&s_emu, FALSE, 5, 5, 0x60, 0x08);
+    CHECK(pifPmw3901_ReadMotion(&s_flow, &motion));
+    CHECK(!motion.motion);
+    CHECK(motion.valid);
+
+    // And no movement waiting over a surface it cannot see is still worth nothing: the judgement is of the
+    // surface and of nothing else.
+    pmw3901Emu_SetMotion(&s_emu, FALSE, 5, 5, PIF_PMW3901_SQUAL_MIN - 1, PIF_PMW3901_SHUTTER_UPPER_MAX);
     CHECK(pifPmw3901_ReadMotion(&s_flow, &motion));
     CHECK(!motion.motion);
     CHECK(!motion.valid);

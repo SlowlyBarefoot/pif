@@ -42,6 +42,12 @@
  * with the shutter wide open is nothing to fly on. PifPmw3901Motion::valid carries that judgement, and a
  * caller that integrates the counts should throw away everything else.
  *
+ * What valid does not take in is whether a movement was waiting. A reading with the motion bit clear carries
+ * counts of 0 because the surface stood still, and a squal and a shutter of that surface as it is: it is a
+ * measurement of no movement and not a failure to measure. Gating valid on the bit would leave a caller
+ * corrected only while it was already going somewhere, and on its own reckoning exactly while it hovered.
+ * PifPmw3901Motion::motion is there for a caller that wants to know which of the two a reading was.
+ *
  * ---- the setup ----
  *
  * The device comes up unable to do anything useful and has to be given a long list of register writes that
@@ -207,9 +213,10 @@ typedef struct StPifPmw3901Motion
 	uint8_t raw_min;			///< Darkest pixel
 	uint8_t observation;		///< What the device makes of its own state. Read by the chip's own diagnostics.
 	BOOL motion;				///< TRUE when the device had a movement waiting, from bit 7 of the first byte
-	/// TRUE when the reading is worth something: there was a movement, and it was not made of too few
-	/// features with the shutter wide open. FALSE means the surface is too far, too dark or too smooth, and
-	/// the counts are noise rather than movement.
+	/// TRUE when the reading is worth something: it was not made of too few features with the shutter wide
+	/// open. FALSE means the surface is too far, too dark or too smooth, and the counts are noise rather
+	/// than movement. A reading with no movement waiting is valid all the same -- its counts are 0 because
+	/// the surface stood still, which is a measurement and not a failure. motion is what tells the two apart.
 	BOOL valid;
 } PifPmw3901Motion;
 

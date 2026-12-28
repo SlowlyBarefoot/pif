@@ -270,7 +270,14 @@ static void _takeMotion(PifPmw3901Motion *p_motion, const uint8_t *p_data)
 
 	// Few features with the shutter wide open is a surface the device cannot see: too far, too dark or too
 	// smooth. The counts it gives then are noise rather than movement.
-	p_motion->valid = p_motion->motion && !(p_motion->squal < PIF_PMW3901_SQUAL_MIN &&
+	//
+	// Whether a movement was waiting is no part of that judgement. A reading with the motion bit clear is a
+	// reading of a surface standing still: its counts are 0 because nothing moved, not because nothing was
+	// seen, and the squal and the shutter beside them are of the surface as it is. A caller that threw those
+	// away would be corrected only while it was already going somewhere, and left to its own reckoning
+	// exactly when it is hovering -- which is when being told "nothing moved" is worth the most. The motion
+	// field is still there for a caller that wants to know which of the two a reading was.
+	p_motion->valid = !(p_motion->squal < PIF_PMW3901_SQUAL_MIN &&
 			p_motion->shutter_upper == PIF_PMW3901_SHUTTER_UPPER_MAX);
 }
 

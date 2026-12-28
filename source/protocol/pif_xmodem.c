@@ -36,9 +36,20 @@
 #endif
 
 #define XMODEM_DATA_SIZE				128
+#define XMODEM_DATA_SIZE_1K				1024
 
 static const uint8_t c_cancel[] = { ASCII_CAN, ASCII_CAN };
 
+
+/**
+ * @brief Bytes one packet takes on the line: the header, its data and the checksum or CRC after it.
+ * @param p_owner Pointer to the XMODEM protocol instance.
+ * @param data_size Bytes of data the packet carries.
+ */
+static uint16_t _packetSize(PifXmodem* p_owner, uint16_t data_size)
+{
+	return 3 + data_size + (p_owner->__type == XT_ORIGINAL ? 1 : 2);
+}
 
 /**
  * @brief Starts or restarts a timeout. It triggers the protocol task for its deadline.
@@ -173,8 +184,18 @@ static BOOL _parsingPacket(PifXmodem* p_owner, PifActTransportReceive act_receiv
 	while ((*act_receive_data)(p_owner->__p_transport, &data, 1)) {
 		switch (p_owner->__rx.state)	{
 		case XRS_IDLE:
-			if (data == ASCII_SOH) {
-				_startTimeout(p_owner, &p_owner->__rx.timeout, p_owner->__rx.timeout_ms, p_owner->__packet_size);
+			if (data == ASCII_SOH || data == ASCII_STX) {
+				// How big the packet is, the sender chooses packet by packet, so both headers are read here.
+				// One too big for the buffer of this instance is refused rather than read over the end of it.
+				if (data == ASCII_STX && p_owner->__data_size < XMODEM_DATA_SIZE_1K) {
+#ifndef PIF_NO_LOG
+					pifLog_Printf(LT_ERROR, "XM(%u) ParsingPacket(STX) 1K is not this variant", p_owner->_id);
+#endif
+					goto fail;
+				}
+				p_packet->data_size = data == ASCII_STX ? XMODEM_DATA_SIZE_1K : XMODEM_DATA_SIZE;
+				_startTimeout(p_owner, &p_owner->__rx.timeout, p_owner->__rx.timeout_ms,
+						_packetSize(p_owner, p_packet->data_size));
 				if (p_owner->__tx.state == XTS_SEND_C || p_owner->__tx.state == XTS_WAIT_START) {
 					// The first packet answers the start request.
 					pifTaskTimeout_Stop(&p_owner->__tx.timeout);
@@ -184,7 +205,7 @@ static BOOL _parsingPacket(PifXmodem* p_owner, PifActTransportReceive act_receiv
 				p_owner->__rx.state = XRS_GET_HEADER;
 				rtn = TRUE;
 			}
-			else if (data == (p_owner->__type == XT_CRC ? 'C' : ASCII_NAK)) {
+			else if (data == (p_owner->__type == XT_ORIGINAL ? ASCII_NAK : 'C')) {
 				p_owner->__rx.state = XRS_C;
 				return TRUE;
 			}
@@ -224,7 +245,7 @@ static BOOL _parsingPacket(PifXmodem* p_owner, PifActTransportReceive act_receiv
 		case XRS_GET_DATA:
 			p_packet->p_data[p_owner->__rx.count] = data;
 			p_owner->__rx.count++;
-			if (p_owner->__rx.count >= XMODEM_DATA_SIZE) {
+			if (p_owner->__rx.count >= p_packet->data_size) {
 				p_owner->__rx.state = XRS_GET_CRC;
 				p_owner->__rx.count = 0;
 			}
@@ -233,7 +254,7 @@ static BOOL _parsingPacket(PifXmodem* p_owner, PifActTransportReceive act_receiv
 		case XRS_GET_CRC:
 			if (p_owner->__type == XT_ORIGINAL) {
 				p_owner->__rx.crc = data;
-				crc = (uint8_t)pifCheckSum(p_packet->p_data, XMODEM_DATA_SIZE);
+				crc = (uint8_t)pifCheckSum(p_packet->p_data, p_packet->data_size);
 			}
 			else if (!p_owner->__rx.count) {
 				p_owner->__rx.count++;
@@ -242,7 +263,7 @@ static BOOL _parsingPacket(PifXmodem* p_owner, PifActTransportReceive act_receiv
 			}
 			else {
 				p_owner->__rx.crc |= data;
-				crc = pifCrc16(p_packet->p_data, XMODEM_DATA_SIZE);
+				crc = pifCrc16(p_packet->p_data, p_packet->data_size);
 			}
 			if (p_owner->__rx.crc != crc) {
 #ifndef PIF_NO_LOG
@@ -419,7 +440,7 @@ static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_
 
 	switch (p_owner->__tx.state) {
 	case XTS_SEND_C:
-		length = _sendControl(p_owner, act_send_data, p_owner->__type == XT_CRC ? 'C' : ASCII_NAK);
+		length = _sendControl(p_owner, act_send_data, p_owner->__type == XT_ORIGINAL ? ASCII_NAK : 'C');
 		if (length) {
 			p_owner->__finish = FALSE;
 			_startTimeout(p_owner, &p_owner->__tx.timeout, PIF_XMODEM_START_INTERVAL, 0);
@@ -429,10 +450,10 @@ static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_
 
 	case XTS_SENDING:
     	length = (*act_send_data)(p_owner->__p_transport, p_owner->__p_data + p_owner->__tx.data_pos,
-    			p_owner->__packet_size - p_owner->__tx.data_pos);
+    			p_owner->__tx.packet_size - p_owner->__tx.data_pos);
 		p_owner->__tx.data_pos += length;
-		if (p_owner->__tx.data_pos >= p_owner->__packet_size) {
-			_startTimeout(p_owner, &p_owner->__tx.timeout, p_owner->__tx.timeout_ms, p_owner->__packet_size);
+		if (p_owner->__tx.data_pos >= p_owner->__tx.packet_size) {
+			_startTimeout(p_owner, &p_owner->__tx.timeout, p_owner->__tx.timeout_ms, p_owner->__tx.packet_size);
 			p_owner->__tx.state = XTS_WAIT_RESPONSE;
 		}
 		break;
@@ -479,7 +500,7 @@ static uint16_t _evtSending(PifContext *p_context, PifActTransportSend act_send_
 }
 
 
-BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type)
+BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type, const char *name)
 {
     if (!p_owner) {
 		pif_error = E_INVALID_PARAM;
@@ -490,17 +511,20 @@ BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type)
 
     switch (type) {
     case XT_ORIGINAL:
-    	p_owner->__packet_size = 3 + XMODEM_DATA_SIZE + 1;
+    case XT_CRC:
+    	p_owner->__data_size = XMODEM_DATA_SIZE;
     	break;
 
-    case XT_CRC:
-    	p_owner->__packet_size = 3 + XMODEM_DATA_SIZE + 2;
+    case XT_CRC_1K:
+    	p_owner->__data_size = XMODEM_DATA_SIZE_1K;
     	break;
 
     default:
         pif_error = E_INVALID_PARAM;
         goto fail;
     }
+    p_owner->__type = type;
+    p_owner->__packet_size = _packetSize(p_owner, p_owner->__data_size);
 
     p_owner->__p_data = calloc(sizeof(uint8_t), p_owner->__packet_size);
     if (!p_owner->__p_data) {
@@ -511,10 +535,10 @@ BOOL pifXmodem_Init(PifXmodem* p_owner, PifId id, PifXmodemType type)
     // Runs only when a timeout is due, triggered by the timeouts themselves.
     p_owner->_p_task = pifTaskManager_Add(PIF_ID_AUTO, TM_EXTERNAL, 0, _doTask, p_owner, FALSE);
     if (!p_owner->_p_task) goto fail;
+    p_owner->_p_task->name = name ? name : "Xmodem";
     pifTaskTimeout_Init(&p_owner->__tx.timeout, p_owner->_p_task);
     pifTaskTimeout_Init(&p_owner->__rx.timeout, p_owner->_p_task);
 
-    p_owner->__type = type;
     p_owner->__tx.timeout_ms = PIF_XMODEM_RESPONSE_TIMEOUT;
     p_owner->__rx.timeout_ms = PIF_XMODEM_RECEIVE_TIMEOUT;
 
@@ -594,9 +618,9 @@ void pifXmodem_AttachEvtRx(PifXmodem* p_owner, PifEvtXmodemRxReceive evt_rx_rece
 
 BOOL pifXmodem_SendData(PifXmodem* p_owner, uint8_t packet_no, uint8_t* p_data, uint16_t data_size)
 {
-	uint16_t i, p, crc;
+	uint16_t i, p, crc, block;
 
-	if (!p_owner || !p_data || !data_size || data_size > XMODEM_DATA_SIZE) {
+	if (!p_owner || !p_data || !data_size || data_size > p_owner->__data_size) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
@@ -611,29 +635,31 @@ BOOL pifXmodem_SendData(PifXmodem* p_owner, uint8_t packet_no, uint8_t* p_data, 
 		return FALSE;
 	}
 
-	p_owner->__p_data[0] = ASCII_SOH;
+	// The big packet only where the data asks for one: the short last packet of a file would otherwise carry
+	// most of a kilobyte of padding, which costs back more line than the one answer it saves.
+	block = data_size > XMODEM_DATA_SIZE ? XMODEM_DATA_SIZE_1K : XMODEM_DATA_SIZE;
+
+	p_owner->__p_data[0] = block > XMODEM_DATA_SIZE ? ASCII_STX : ASCII_SOH;
 	p_owner->__p_data[1] = packet_no;
 	p_owner->__p_data[2] = 0xFF - packet_no;
 	p = 3;
 	for (i = 0; i < data_size; i++) {
 		p_owner->__p_data[p++] = p_data[i];
 	}
-	for (; i < XMODEM_DATA_SIZE; i++) {
+	for (; i < block; i++) {
 		p_owner->__p_data[p++] = ASCII_SUB;
 	}
-	switch (p_owner->__type) {
-	case XT_ORIGINAL:
-		crc = pifCheckSum(&p_owner->__p_data[3], XMODEM_DATA_SIZE);
+	if (p_owner->__type == XT_ORIGINAL) {
+		crc = pifCheckSum(&p_owner->__p_data[3], block);
 		p_owner->__p_data[p++] = crc;
-		break;
-
-	case XT_CRC:
-		crc = pifCrc16(&p_owner->__p_data[3], XMODEM_DATA_SIZE);
+	}
+	else {
+		crc = pifCrc16(&p_owner->__p_data[3], block);
 		p_owner->__p_data[p++] = crc >> 8;
 		p_owner->__p_data[p++] = crc & 0xFF;
-		break;
 	}
 
+	p_owner->__tx.packet_size = p;
 	p_owner->__tx.data_pos = 0;
 	_setTxState(p_owner, XTS_SENDING);
 	return TRUE;
