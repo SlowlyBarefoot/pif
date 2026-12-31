@@ -209,7 +209,7 @@ Which storage module fits which media:
 | --- | --- |
 | MCU internal flash, one record such as a settings image | `pif_flash` |
 | MCU internal flash, files | `pif_littlefs` over the flash driver of the vendor |
-| SPI NOR flash, files | `pif_nor_flash` + `pif_littlefs` (past 16MB with `PIF_USE_NOR_FLASH_EXTENDED_ADDRESS`) |
+| SPI NOR flash, files | `pif_nor_flash` + `pif_littlefs` (past 16MB with `PIF_USE_NOR_FLASH_EXTENDED_ADDRESS`, above 50MHz with `PIF_USE_NOR_FLASH_FAST_READ`) |
 | SD / microSD card | `pif_sd` + `pif_sd_spi` (SPI mode) or `pif_sd_sdio` (SD mode, an SDIO/SDMMC peripheral) |
 
 `storage/pif_sd` is the card as its clients see it: 512-byte sectors, read and written the same whichever bus

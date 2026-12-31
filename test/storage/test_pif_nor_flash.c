@@ -31,7 +31,7 @@ static BOOL _setUp(void)
     if (!_emuInit()) return FALSE;
     s_emu_jedec[0] = 0xEF;
     s_emu_jedec[1] = 0x40;
-    s_emu_jedec[2] = 0x10;
+    s_emu_jedec[2] = 0x12;
     s_emu_busy_reads = 2;
     return pifNorFlash_Init(&s_flash, PIF_ID_AUTO, &s_emu_port, NULL, 0);
 }
@@ -47,7 +47,7 @@ static void testInit(void)
 {
     CHECK(_setUp());
     CHECK(s_flash._capacity == EMU_CAPACITY);
-    CHECK(s_flash._jedec_id[0] == 0xEF && s_flash._jedec_id[1] == 0x40 && s_flash._jedec_id[2] == 0x10);
+    CHECK(s_flash._jedec_id[0] == 0xEF && s_flash._jedec_id[1] == 0x40 && s_flash._jedec_id[2] == 0x12);
 
     // Given, the capacity is taken as it is, up to what three address bytes reach.
     pifNorFlash_Clear(&s_flash);
@@ -144,6 +144,90 @@ static void testEraseSector(void)
     // Programmed again after the erase, it holds the new bytes.
     CHECK(pifNorFlash_Program(&s_flash, 0x0FE0, data, 0x20));
     CHECK(memcmp(s_emu_media + 0x0FE0, data, 0x20) == 0);
+}
+
+static void testEraseBlock(void)
+{
+    uint8_t data[32];
+
+    CHECK(_setUp());
+    _fill(data, sizeof(data), 0x55);
+
+    // A 32KB block clears its eight sectors and stops at the top of them.
+    CHECK(pifNorFlash_Program(&s_flash, 0x7FE0, data, sizeof(data)));
+    CHECK(pifNorFlash_Program(&s_flash, 0x8000, data, sizeof(data)));
+    CHECK(pifNorFlash_Erase(&s_flash, 0x1234, NFU_BLOCK_32KB));
+    CHECK(s_emu_erase_count == 1 && s_emu_erase_size == EMU_HALF_BLOCK && !s_emu_ignored);
+    CHECK(s_emu_media[0x7FE0] == 0xFF && s_emu_media[0x7FFF] == 0xFF);
+    CHECK(!memcmp(s_emu_media + 0x8000, data, sizeof(data)));
+
+    // A 64KB block clears the whole of the one the address falls in and nothing of the one below it.
+    CHECK(pifNorFlash_Program(&s_flash, 0x1FFE0, data, sizeof(data)));
+    CHECK(pifNorFlash_Program(&s_flash, 0x20000, data, sizeof(data)));
+    CHECK(pifNorFlash_Erase(&s_flash, 0x1A000, NFU_BLOCK_64KB));
+    CHECK(s_emu_erase_count == 2 && s_emu_erase_size == EMU_BLOCK && !s_emu_ignored);
+    CHECK(s_emu_media[0x10000] == 0xFF && s_emu_media[0x1FFE0] == 0xFF && s_emu_media[0x1FFFF] == 0xFF);
+    CHECK(!memcmp(s_emu_media + 0x8000, data, sizeof(data)));
+    CHECK(!memcmp(s_emu_media + 0x20000, data, sizeof(data)));
+
+    // Programmed again after the erase, the block holds the new bytes.
+    CHECK(pifNorFlash_Program(&s_flash, 0x1FFE0, data, sizeof(data)));
+    CHECK(!memcmp(s_emu_media + 0x1FFE0, data, sizeof(data)));
+
+    // A unit that is not one of the three, and an address past the end: nothing goes out for either.
+    s_emu_erase_count = 0;
+    CHECK(!pifNorFlash_Erase(&s_flash, 0, (PifNorFlashUnit)99) && pif_error == E_INVALID_PARAM);
+    CHECK(!pifNorFlash_Erase(&s_flash, EMU_CAPACITY, NFU_BLOCK_64KB) && pif_error == E_INVALID_PARAM);
+    CHECK(s_emu_erase_count == 0 && !s_emu_ignored);
+}
+
+static void testEraseBlockLeftAlone(void)
+{
+    uint8_t read[4];
+    BOOL busy;
+
+    CHECK(_setUp());
+    s_emu_busy_reads = 3;
+    CHECK(pifNorFlash_StartErase(&s_flash, 0x11000, NFU_BLOCK_64KB));
+
+    // A block erase is left alone exactly as a sector erase is.
+    CHECK(!pifNorFlash_Read(&s_flash, 0, read, sizeof(read)) && pif_error == E_INVALID_STATE);
+    CHECK(!pifNorFlash_StartErase(&s_flash, 0, NFU_SECTOR_4KB) && pif_error == E_INVALID_STATE);
+    CHECK(!s_emu_ignored);
+
+    do {
+        CHECK(pifNorFlash_CheckBusy(&s_flash, &busy));
+    } while (busy);
+    CHECK(s_emu_erase_count == 1 && s_emu_erase_size == EMU_BLOCK);
+    CHECK(pifNorFlash_Read(&s_flash, 0x11000, read, sizeof(read)));
+}
+
+// The command a read goes out with, and that the dummy bytes of a fast read are not mistaken for data -- which
+// is what a read split on max_transfer_size would do if each piece did not carry them again.
+static void testReadCommand(void)
+{
+    uint8_t data[300], read[300];
+
+    CHECK(_setUp());
+    _fill(data, sizeof(data), 0x33);
+    CHECK(pifNorFlash_Program(&s_flash, 0x2000, data, sizeof(data)));
+
+    memset(read, 0, sizeof(read));
+    CHECK(pifNorFlash_Read(&s_flash, 0x2000, read, sizeof(read)));
+    CHECK(!memcmp(read, data, sizeof(data)));
+#ifdef PIF_USE_NOR_FLASH_FAST_READ
+    CHECK(s_emu_cmd == 0x0B);
+#else
+    CHECK(s_emu_cmd == 0x03);
+#endif
+
+    // In pieces, from an address that is not aligned to one: every piece sends its own address and its own
+    // dummy bytes behind it, so the bytes line up the same way.
+    s_flash._p_device->reg.max_transfer_size = 64;
+    memset(read, 0, sizeof(read));
+    CHECK(pifNorFlash_Read(&s_flash, 0x2001, read, 200));
+    CHECK(!memcmp(read, data + 1, 200));
+    CHECK(!s_emu_ignored);
 }
 
 static void testEraseLeftAlone(void)
@@ -260,6 +344,9 @@ static const struct {
     { testClear, "clear gives the device back" },
     { testProgramRead, "program and read" },
     { testEraseSector, "erase sector" },
+    { testEraseBlock, "erase 32KB and 64KB blocks" },
+    { testEraseBlockLeftAlone, "block erase left alone" },
+    { testReadCommand, "read command and its dummy bytes" },
     { testEraseLeftAlone, "erase left alone" },
 #ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
     { testExtendedAddress, "extended address register past 16MB" },

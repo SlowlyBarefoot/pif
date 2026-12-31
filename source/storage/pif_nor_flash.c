@@ -5,11 +5,23 @@
 #define CMD_WRITE_ENABLE		0x06
 #define CMD_READ_STATUS			0x05
 #define CMD_READ_DATA			0x03
+#define CMD_FAST_READ			0x0B
 #define CMD_PAGE_PROGRAM		0x02
 #define CMD_SECTOR_ERASE		0x20
+#define CMD_HALF_BLOCK_ERASE	0x52
+#define CMD_BLOCK_ERASE			0xD8
 #define CMD_CHIP_ERASE			0xC7
 #define CMD_JEDEC_ID			0x9F
 #define CMD_WRITE_EXT_ADDR		0xC5
+
+#ifdef PIF_USE_NOR_FLASH_FAST_READ
+/// The command a read goes out with, and the dummy bytes the device answers nothing to before the data.
+#define CMD_READ				CMD_FAST_READ
+#define READ_DUMMY				1
+#else
+#define CMD_READ				CMD_READ_DATA
+#define READ_DUMMY				0
+#endif
 
 #ifdef PIF_USE_NOR_FLASH_EXTENDED_ADDRESS
 /// The three address bytes of a command, which count inside the bank the extended address register names.
@@ -34,6 +46,24 @@
 static BOOL _command(PifNorFlash* p_owner, uint8_t* p_command, size_t size)
 {
 	return pifSpiDevice_Transfer(&p_owner->_p_device->parent, p_command, NULL, size);
+}
+
+/**
+ * @fn _readData
+ * @brief Reads bytes from an address of the device, under the read command this build uses.
+ * @details The plain read command has no dummy phase and the fast read command has one byte of it, which is
+ *          the whole of the difference: pifSpiDevice_ReadDummy() is pifDeviceReg_Read() with that phase
+ *          added, and it splits a long read on max_transfer_size the same way.
+ * @param p_owner Pointer to the flash instance.
+ * @param addr Address to read from, the bank taken out of it already.
+ * @param p_data Where the bytes go.
+ * @param size Number of bytes.
+ * @return TRUE on success, otherwise FALSE with pif_error set.
+ */
+static BOOL _readData(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size_t size)
+{
+	return pifSpiDevice_ReadDummy(&p_owner->_p_device->parent, ((uint32_t)CMD_READ << 24) | addr, 4,
+			READ_DUMMY, p_data, size);
 }
 
 /**
@@ -158,6 +188,20 @@ static BOOL _isInRange(PifNorFlash* p_owner, uint32_t addr, size_t size)
 }
 
 /**
+ * @fn _unitCommand
+ * @brief The command that clears one unit, or 0 for a unit that is not one of the three.
+ */
+static uint8_t _unitCommand(PifNorFlashUnit unit)
+{
+	switch (unit) {
+	case NFU_SECTOR_4KB:	return CMD_SECTOR_ERASE;
+	case NFU_BLOCK_32KB:	return CMD_HALF_BLOCK_ERASE;
+	case NFU_BLOCK_64KB:	return CMD_BLOCK_ERASE;
+	default:				return 0;
+	}
+}
+
+/**
  * @fn _startErase
  * @brief Sends an erase command after the write enable.
  * @param p_owner Pointer to the flash instance.
@@ -195,6 +239,7 @@ BOOL pifNorFlash_Init(PifNorFlash *p_owner, PifId id, PifSpiPort *p_port, PifCon
 	p_owner->_id = pif_GetId(id);
 	p_owner->program_timeout = 5;
 	p_owner->erase_timeout = 500;
+	p_owner->block_erase_timeout = 2000;
 
 	p_jedec = p_owner->_jedec_id;
 	if (!pifDeviceReg_Read(&p_owner->_p_device->reg, CMD_JEDEC_ID, 1, p_jedec, 3)) goto fail;
@@ -263,8 +308,7 @@ BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size
 	while (p_owner->__extended && size > PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr)) {
 		len = PIF_NOR_FLASH_BANK_SIZE - ADDR_IN_BANK(addr);
 		if (!_setBank(p_owner, addr)) return FALSE;
-		if (!pifDeviceReg_Read(&p_owner->_p_device->reg, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
-				p_data, len)) return FALSE;
+		if (!_readData(p_owner, ADDR_IN_BANK(addr), p_data, len)) return FALSE;
 
 		addr += len;
 		p_data += len;
@@ -274,8 +318,7 @@ BOOL pifNorFlash_Read(PifNorFlash* p_owner, uint32_t addr, uint8_t* p_data, size
 #endif
 	// The device steps the address on by itself, across pages and sectors. A port that splits the read sends
 	// each piece with the address plus what was read, which stays clear of the command byte inside a bank.
-	return pifDeviceReg_Read(&p_owner->_p_device->reg, ((uint32_t)CMD_READ_DATA << 24) | ADDR_IN_BANK(addr), 4,
-			p_data, size);
+	return _readData(p_owner, ADDR_IN_BANK(addr), p_data, size);
 }
 
 BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_data, size_t size)
@@ -316,19 +359,21 @@ BOOL pifNorFlash_Program(PifNorFlash* p_owner, uint32_t addr, const uint8_t* p_d
 	return TRUE;
 }
 
-BOOL pifNorFlash_EraseSector(PifNorFlash* p_owner, uint32_t addr)
+BOOL pifNorFlash_Erase(PifNorFlash* p_owner, uint32_t addr, PifNorFlashUnit unit)
 {
-	if (!pifNorFlash_StartEraseSector(p_owner, addr)) return FALSE;
-	if (!_waitReady(p_owner, p_owner->erase_timeout)) return FALSE;
+	if (!pifNorFlash_StartErase(p_owner, addr, unit)) return FALSE;
+	if (!_waitReady(p_owner, unit == NFU_SECTOR_4KB ? p_owner->erase_timeout : p_owner->block_erase_timeout))
+		return FALSE;
 	p_owner->__erasing = FALSE;
 	return TRUE;
 }
 
-BOOL pifNorFlash_StartEraseSector(PifNorFlash* p_owner, uint32_t addr)
+BOOL pifNorFlash_StartErase(PifNorFlash* p_owner, uint32_t addr, PifNorFlashUnit unit)
 {
 	uint8_t command[4];
+	uint8_t cmd = _unitCommand(unit);
 
-	if (!p_owner) {
+	if (!p_owner || !cmd) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
@@ -340,11 +385,23 @@ BOOL pifNorFlash_StartEraseSector(PifNorFlash* p_owner, uint32_t addr)
 	if (!_setBank(p_owner, addr)) return FALSE;
 #endif
 
-	command[0] = CMD_SECTOR_ERASE;
+	// The device takes the address as anywhere in the unit the command names and clears the whole of it, so
+	// the low bits go out as they are. No unit crosses a bank, which is why only the high byte is cut to one.
+	command[0] = cmd;
 	command[1] = (ADDR_IN_BANK(addr) >> 16) & 0xFF;
 	command[2] = (addr >> 8) & 0xFF;
 	command[3] = addr & 0xFF;
 	return _startErase(p_owner, command, 4);
+}
+
+BOOL pifNorFlash_EraseSector(PifNorFlash* p_owner, uint32_t addr)
+{
+	return pifNorFlash_Erase(p_owner, addr, NFU_SECTOR_4KB);
+}
+
+BOOL pifNorFlash_StartEraseSector(PifNorFlash* p_owner, uint32_t addr)
+{
+	return pifNorFlash_StartErase(p_owner, addr, NFU_SECTOR_4KB);
 }
 
 BOOL pifNorFlash_StartEraseChip(PifNorFlash* p_owner)

@@ -38,7 +38,7 @@ endif
 
 NAMES   := test_pif_bst test_pif_bst_key8 test_pif_ring_buffer test_pif_ring_data test_pif_ring_record test_pif_sequence test_pif_timer test_pif_pwm_gen test_pif_collect_signal test_pif_gpio test_pif_gpio_cs test_pif_gpio_cs_off test_pif_can test_pif_can_stream test_pif_spi test_pif_device_reg test_pif_ubx_ddc_stream test_pif_gps test_pif_gps_ublox test_pif_spi_fd_stream test_pif_transport test_pif_transport_min test_pif_pulse test_pif_quad_encoder test_pif_sensor test_pif_sensor_modulated test_pif_ms5611 test_pif_hmc5883 test_pif_ak8963 test_pif_gy86 test_pif_gy91 test_pif_sen0252 test_pif_vl53l1x test_pif_pmw3901 test_pif_rc522 test_pif_noise_filter test_pif_task_manager test_pif_solenoid test_pif_solenoid_cs test_pif_servo test_pif_servo_cs test_pif_dshot test_pif_dshot_cs \
            test_pif_dot_matrix test_pif_fnd test_pif_led test_pif_graphics test_pif_graphics_nofont test_pif_ssd1306 test_pif_tft_lcd test_pif_max7456 test_pif_modbus test_pif_modbus_nolog test_pif_rc_serial \
-           test_pif_nor_flash test_pif_nor_flash_ext test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
+           test_pif_nor_flash test_pif_nor_flash_ext test_pif_nor_flash_fast test_pif_sd_spi test_pif_sd_sdio test_pif_fat_locate \
            test_pif_printf test_pif_printf_nofloat test_pif_ring_buffer_nolock test_pif_modbus_slave_min \
            test_pif_task_manager_nort test_pif_crc test_pif_pid_control_cs test_pif_motion_profile \
            test_pif_sound_level test_pif_sound_tone \
@@ -432,7 +432,8 @@ run-test_pif_modbus_nolog: run-test_pif_modbus
 run-test_pif_rc_serial: run-test_pif_modbus_nolog
 run-test_pif_nor_flash: run-test_pif_rc_serial
 run-test_pif_nor_flash_ext: run-test_pif_nor_flash
-run-test_pif_spi: run-test_pif_nor_flash_ext
+run-test_pif_nor_flash_fast: run-test_pif_nor_flash_ext
+run-test_pif_spi: run-test_pif_nor_flash_fast
 run-test_pif_sd_spi: run-test_pif_spi
 run-test_pif_sd_sdio: run-test_pif_sd_spi
 run-test_pif_fat_locate: run-test_pif_sd_sdio
@@ -699,6 +700,11 @@ $(BUILD)/test_pif_nor_flash$(EXE): $(NOR_FLASH_SRC) $(NOR_FLASH_DEP) | $(BUILD)
 # The same device past 16MB, where the extended address register names the bank.
 $(BUILD)/test_pif_nor_flash_ext$(EXE): $(NOR_FLASH_SRC) $(NOR_FLASH_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_USE_NOR_FLASH_EXTENDED_ADDRESS $(INC) $(NOR_FLASH_SRC) -o $@
+
+# The same device on a bus faster than the plain read command is rated at, which is what makes the driver read
+# with the fast read command: the clock is given, not the option, so this is the define working it out.
+$(BUILD)/test_pif_nor_flash_fast$(EXE): $(NOR_FLASH_SRC) $(NOR_FLASH_DEP) | $(BUILD)
+	$(CC) $(CFLAGS) -DPIF_NO_LOG -DPIF_NOR_FLASH_SPI_HZ=104000000UL $(INC) $(NOR_FLASH_SRC) -o $@
 
 $(BUILD)/test_pif_fat_locate$(EXE): $(FAT_LOCATE_SRC) $(FAT_LOCATE_DEP) | $(BUILD)
 	$(CC) $(CFLAGS) -DPIF_NO_LOG $(INC) $(FAT_LOCATE_SRC) -o $@

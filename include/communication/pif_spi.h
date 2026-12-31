@@ -503,6 +503,36 @@ BOOL pifSpiDevice_SetMode(PifSpiDevice *p_owner, uint8_t mode);
 BOOL pifSpiDevice_Transfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size);
 
 /**
+ * @brief Reads a block from an internal address of an SDT_REG device with dummy bytes clocked between the
+ *        address and the data, for a chip whose read command needs the bus turned around.
+ *
+ * This is pifDeviceReg_Read() with that one phase added, and everything else of it: the bus is held across
+ * the whole read, a block longer than max_transfer_size goes in pieces of that size, and each piece is a chip
+ * select of its own that sends the internal address again -- and now the dummy bytes again behind it, since a
+ * piece that left them out would read its first byte out of the turnaround.
+ *
+ * A fast read of a serial NOR flash is the case this is here for: 0x0B and a 24-bit address, then one byte of
+ * dummy cycles before the data, which is what the device asks for in exchange for several times the clock the
+ * plain read command (0x03) is rated at. Dual and quad commands need more of them, and the SFDP command
+ * (0x5A) needs one.
+ *
+ * It is on this bus and not in the register model, because the model is what every bus shares and a dummy
+ * phase is not: I2C has nowhere to put one. A driver that wants it is already SPI-only.
+ * @param p_owner Pointer to the device. One of SDT_BUS fails with E_INVALID_PARAM.
+ * @param iaddr Internal address, the command byte included, as pifDeviceReg_Read() takes it.
+ * @param isize Bytes of the internal address, at most 4.
+ * @param dummy Bytes clocked out between the address and the data, at most 8. 0xFF goes out through them and
+ *        what comes back is dropped. 0 makes this pifDeviceReg_Read().
+ * @param p_data Where the bytes read go.
+ * @param size How many bytes. 0 does nothing and succeeds.
+ * @return `TRUE` on success, otherwise `FALSE` with pif_error set to E_INVALID_PARAM for a bad request,
+ *         E_INVALID_STATE when the port is held, or E_TRANSFER_FAILED when the port says the bytes did not
+ *         move.
+ */
+BOOL pifSpiDevice_ReadDummy(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t dummy,
+		uint8_t *p_data, size_t size);
+
+/**
  * @brief Starts what pifSpiDevice_Transfer() does and returns without waiting for it.
  *
  * The device goes on holding the port, with its chip select where the start left it -- as the device left it

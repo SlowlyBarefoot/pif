@@ -6,6 +6,7 @@
 
 
 #define SPI_REG_IADDR_MAX	4		// Bytes of iaddr, which is a uint32_t
+#define SPI_REG_DUMMY_MAX	8		// Dummy bytes a read may clock between the address and the data
 
 /// Size of a place in the port's device list, and of the borrowed device: the larger of the two kinds, so
 /// that either goes in one. Written as a MAX of them both, not as the one that is larger today, so a third
@@ -304,17 +305,24 @@ static void _countError(PifSpiDevice *p_device)
 
 /**
  * @fn _open
- * @brief Pulls the chip select low and sends the internal address, if there is one.
+ * @brief Pulls the chip select low and sends the internal address, if there is one, and the dummy bytes of a
+ *        read after it.
+ * @details The dummy bytes go out in the same transfer as the address, because that is what they are to the
+ *          bus: header bytes the chip answers nothing to. A chip that needs them says so in the cycles it
+ *          takes to turn a fast read command around, and what is clocked out through them it ignores.
  * @return FALSE with pif_error set when the bus would not take it.
  */
-static BOOL _open(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize)
+static BOOL _open(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t dummy)
 {
 	uint32_t read_bit = ((PifSpiRegDevice *)p_device)->iaddr_read_bit;
-	uint8_t addr[SPI_REG_IADDR_MAX];
+	uint8_t head[SPI_REG_IADDR_MAX + SPI_REG_DUMMY_MAX];
+	uint8_t len = isize;
 	uint8_t i;
 
 	if (!pifSpiDevice_Select(p_device, TRUE)) return FALSE;
-	if (!isize) return TRUE;
+	// A write has no dummy phase: the bytes it sends follow its address at once.
+	if (write) dummy = 0;
+	if (!isize && !dummy) return TRUE;
 
 	if (read_bit) {
 		if (write) iaddr &= ~read_bit;
@@ -322,8 +330,9 @@ static BOOL _open(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t is
 	}
 	// Most significant byte first: one register byte of a sensor, or a command and a 24-bit address of a
 	// flash, come out the way the chip reads them.
-	for (i = 0; i < isize; i++) addr[i] = (uint8_t)(iaddr >> (8 * (isize - 1 - i)));
-	return _moveBytes(p_device, addr, NULL, isize);
+	for (i = 0; i < isize; i++) head[i] = (uint8_t)(iaddr >> (8 * (isize - 1 - i)));
+	for (i = 0; i < dummy; i++) head[len++] = 0xFF;
+	return _moveBytes(p_device, head, NULL, len);
 }
 
 /**
@@ -343,15 +352,15 @@ static void _failReg(PifSpiDevice *p_device)
  *        its own internal address. The bus is held across all of them, so nothing else gets between them.
  * @return TRUE on success, otherwise FALSE with pif_error set.
  */
-static BOOL _transfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t *p_data,
-		size_t size)
+static BOOL _transfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_t isize, uint8_t dummy,
+		uint8_t *p_data, size_t size)
 {
 	PifSpiRegDevice *p_reg;
 	uint16_t max_size;
 	size_t len, ptr;
 	BOOL ok = TRUE;
 
-	if (!p_device || !p_device->_p_port || isize > SPI_REG_IADDR_MAX) {
+	if (!p_device || !p_device->_p_port || isize > SPI_REG_IADDR_MAX || dummy > SPI_REG_DUMMY_MAX) {
 		pif_error = E_INVALID_PARAM;
 		return FALSE;
 	}
@@ -363,8 +372,9 @@ static BOOL _transfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_
 	if (!_takeReg(p_device)) return FALSE;
 	max_size = p_reg->reg.max_transfer_size;
 
-	// Each piece sends its own internal address: the chip select ends with every piece, so a piece without
-	// an address would start the device over somewhere else.
+	// Each piece sends its own internal address, and its own dummy bytes behind it: the chip select ends with
+	// every piece, so a piece without an address would start the device over somewhere else, and one without
+	// the dummy bytes would read its first byte out of the turnaround.
 	//
 	// A write runs at least once, so a write with no data still sends the internal address alone (a
 	// command), as the same call does on I2C. A read of nothing has nothing to ask for.
@@ -372,7 +382,7 @@ static BOOL _transfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_
 	do {
 		if (!size && !write) break;
 		len = (max_size && size - ptr > max_size) ? max_size : size - ptr;
-		if (!_open(p_device, write, iaddr + ptr, isize)) {
+		if (!_open(p_device, write, iaddr + ptr, isize, dummy)) {
 			ok = FALSE;
 			break;
 		}
@@ -390,12 +400,14 @@ static BOOL _transfer(PifSpiDevice *p_device, BOOL write, uint32_t iaddr, uint8_
 
 static BOOL _read(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	return _transfer(_device(p_owner), FALSE, iaddr, isize, p_data, size);
+	// The register model of every bus is an address and then the data, so a read through it has no dummy
+	// phase. One that needs it comes through pifSpiDevice_ReadDummy(), which only this bus has.
+	return _transfer(_device(p_owner), FALSE, iaddr, isize, 0, p_data, size);
 }
 
 static BOOL _write(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t *p_data, size_t size)
 {
-	return _transfer(_device(p_owner), TRUE, iaddr, isize, p_data, size);
+	return _transfer(_device(p_owner), TRUE, iaddr, isize, 0, p_data, size);
 }
 
 /**
@@ -405,6 +417,10 @@ static BOOL _write(PifDeviceReg *p_owner, uint32_t iaddr, uint8_t isize, uint8_t
  *        pifDeviceReg_CheckTransfer() then reports once.
  *        A bus that cannot transfer in the background moves the bytes at once, so the transfer has already
  *        ended and given the bus back when this returns.
+ *
+ *        There is no dummy phase here, because the register model this implements has none: a background read
+ *        that needs one would be pifSpiDevice_ReadDummy() started instead of waited for, and nothing asks for
+ *        that yet.
  * @return TRUE if the transfer was started, otherwise FALSE with pif_error set.
  */
 static BOOL _startTransfer(PifDeviceReg *p_owner, BOOL write, uint32_t iaddr, uint8_t isize,
@@ -427,7 +443,7 @@ static BOOL _startTransfer(PifDeviceReg *p_owner, BOOL write, uint32_t iaddr, ui
 	// _takeReg() turns another call away meanwhile. _startBytes() says it again at the end.
 	p_owner->_state = DRS_RUN;
 	p_owner->__start_time1ms = pif_cumulative_timer1ms;
-	if (!_open(p_device, write, iaddr, isize)) {
+	if (!_open(p_device, write, iaddr, isize, 0)) {
 		_failReg(p_device);
 		return FALSE;
 	}
@@ -723,6 +739,16 @@ BOOL pifSpiDevice_Transfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_
 	ok = _moveBytes(p_owner, p_write, p_read, size);
 	pifSpiDevice_Give(p_owner);
 	return ok;
+}
+
+BOOL pifSpiDevice_ReadDummy(PifSpiDevice *p_owner, uint32_t iaddr, uint8_t isize, uint8_t dummy,
+		uint8_t *p_data, size_t size)
+{
+	if (!p_owner || p_owner->_type != SDT_REG || (size && !p_data)) {
+		pif_error = E_INVALID_PARAM;
+		return FALSE;
+	}
+	return _transfer(p_owner, FALSE, iaddr, isize, dummy, p_data, size);
 }
 
 BOOL pifSpiDevice_StartTransfer(PifSpiDevice *p_owner, const uint8_t *p_write, uint8_t *p_read, size_t size)

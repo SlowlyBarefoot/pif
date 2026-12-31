@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // An SPI NOR flash in memory on a PifSpiPort, with the JEDEC commands pif_nor_flash sends: programming that only
 // clears bits and wraps within its page, a write enable latch that every program and erase needs and clears, and a
-// busy bit that stays up for a few reads of the status register.
+// busy bit that stays up for a few reads of the status register. It erases in all three units, and reads with the
+// plain command (0x03) or the fast one (0x0B), whose dummy byte it counts as a header byte of its own -- so a read
+// that left the dummy out would come back shifted, as it would off the real part.
 //
 // It listens on the wire, not above it: a chip select opens a frame, the first byte is the command, the next ones
 // are its address, and what follows is the data. So what the test sees is the bytes pif_spi puts on the bus.
@@ -13,17 +15,20 @@
 #include <stdio.h>
 
 
-#define EMU_CAPACITY		0x10000UL		// 64KB, as the JEDEC ID below says
+#define EMU_CAPACITY		0x40000UL		// 256KB, as the JEDEC ID below says: four 64KB blocks
 #define EMU_PAGE			256
 #define EMU_SECTOR			4096
+#define EMU_HALF_BLOCK		32768
+#define EMU_BLOCK			65536
 
 static PifSpiPort s_emu_port;
 static uint8_t s_emu_media[EMU_CAPACITY];
-static uint8_t s_emu_jedec[3] = { 0xEF, 0x40, 0x10 };
+static uint8_t s_emu_jedec[3] = { 0xEF, 0x40, 0x12 };
 static BOOL s_emu_wel;
 static int s_emu_busy;					// Status reads left that show the device busy
 static int s_emu_busy_reads = 2;		// What a program or erase leaves it at
 static int s_emu_program_count, s_emu_erase_count;
+static uint32_t s_emu_erase_size;		// Bytes the erase that came last cleared
 static int s_emu_cut_after = -1;		// Programs that go through before the power is cut, -1 for never
 static BOOL s_emu_power_cut;			// The power was cut: nothing more is programmed or erased
 static BOOL s_emu_crossed_page;			// A program went past the end of its page
@@ -54,6 +59,7 @@ static void _emuReset(void)
     s_emu_wel = FALSE;
     s_emu_busy = 0;
     s_emu_program_count = s_emu_erase_count = 0;
+    s_emu_erase_size = 0;
     s_emu_cut_after = -1;
     s_emu_power_cut = FALSE;
     s_emu_crossed_page = FALSE;
@@ -79,7 +85,11 @@ static BOOL _emuMayChange(void)
 static int _emuHeadLen(uint8_t cmd)
 {
     switch (cmd) {
+    case 0x0B:	// Fast read: the command, the address, and one byte of dummy cycles behind it
+        return 5;
     case 0x20:	// Sector erase
+    case 0x52:	// 32KB block erase
+    case 0xD8:	// 64KB block erase
     case 0x03:	// Read data
     case 0x02:	// Page program
         return 4;
@@ -90,13 +100,21 @@ static int _emuHeadLen(uint8_t cmd)
     }
 }
 
+// The address the header of this frame carries. A fast read clocks a dummy byte behind the address, so the
+// header bytes after the command are the address shifted up by one.
+static uint32_t _emuAddr(void)
+{
+    return (s_emu_cmd == 0x0B ? s_emu_arg >> 8 : s_emu_arg) & 0xFFFFFF;
+}
+
 // The header is complete: what the frame does to the chip, for the commands whose data phase needs it set up.
 static void _emuHeadDone(void)
 {
-    uint32_t addr = s_emu_arg & 0xFFFFFF;
+    uint32_t addr = _emuAddr();
 
     switch (s_emu_cmd) {
     case 0x03:
+    case 0x0B:
         // Ignored while busy: the bus reads as ones.
         s_emu_read_ignored = s_emu_busy != 0;
         if (s_emu_read_ignored) s_emu_ignored = TRUE;
@@ -119,7 +137,7 @@ static void _emuHeadDone(void)
 // One data byte of the frame: what the chip answers with, and what it takes in.
 static uint8_t _emuData(uint8_t out)
 {
-    uint32_t addr = s_emu_arg & 0xFFFFFF;
+    uint32_t addr = _emuAddr();
     uint8_t in = 0xFF;
 
     switch (s_emu_cmd) {
@@ -132,6 +150,7 @@ static uint8_t _emuData(uint8_t out)
         break;
 
     case 0x03:
+    case 0x0B:
         in = s_emu_read_ignored ? 0xFF : s_emu_media[(addr + s_emu_data) % EMU_CAPACITY];
         break;
 
@@ -148,7 +167,8 @@ static uint8_t _emuData(uint8_t out)
 // The chip select went high: what the frame does to the chip, for the commands that are over by then.
 static void _emuEndFrame(void)
 {
-    uint32_t addr = s_emu_arg & 0xFFFFFF;
+    uint32_t addr = _emuAddr();
+    uint32_t unit;
 
     if (s_emu_head < s_emu_head_len) return;		// Cut short: the chip would make nothing of it
 
@@ -157,12 +177,17 @@ static void _emuEndFrame(void)
         if (!s_emu_data && !s_emu_busy) s_emu_wel = TRUE;
         break;
 
+    // The three erase units, each cleared whole from wherever in it the address points.
     case 0x20:
+    case 0x52:
+    case 0xD8:
         if (s_emu_data || !_emuMayChange()) break;
+        unit = s_emu_cmd == 0x20 ? EMU_SECTOR : (s_emu_cmd == 0x52 ? EMU_HALF_BLOCK : EMU_BLOCK);
         s_emu_last_addr = EMU_FULL_ADDR(addr);
         addr %= EMU_CAPACITY;
-        memset(s_emu_media + addr / EMU_SECTOR * EMU_SECTOR, 0xFF, EMU_SECTOR);
+        memset(s_emu_media + addr / unit * unit, 0xFF, unit);
         s_emu_erase_count++;
+        s_emu_erase_size = unit;
         s_emu_busy = s_emu_busy_reads;
         break;
 
@@ -177,6 +202,7 @@ static void _emuEndFrame(void)
         if (s_emu_data || !_emuMayChange()) break;
         memset(s_emu_media, 0xFF, sizeof(s_emu_media));
         s_emu_erase_count++;
+        s_emu_erase_size = EMU_CAPACITY;
         s_emu_busy = s_emu_busy_reads;
         break;
 
